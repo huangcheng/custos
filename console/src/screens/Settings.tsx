@@ -590,81 +590,83 @@ function Tokens({ totpRequired }: { totpRequired: boolean }) {
           emptyInventory()
         ) : (
           <>
-          <table>
-            <thead>
-              <tr>
-                <th>Label</th>
-                <th>Key ID</th>
-                <th>Sensitive</th>
-                <th>Expires</th>
-                <th className="actions-cell" aria-label="Actions" />
-              </tr>
-            </thead>
-            <tbody>
-              {pagedTokens.slice.map((row) => {
-                const blocker = revealBlocker(row);
-                return (
-                  <tr key={row.key_id}>
-                    <td data-label="Label">
-                      <span className="cell-main" title={row.label}>
-                        {truncate(row.label, 28)}
-                      </span>
-                    </td>
-                    <td data-label="Key ID">
-                      <span className="mono">{row.key_id}</span>
-                    </td>
-                    <td data-label="Sensitive">
-                      <span className={`pill ${row.allow_sensitive ? "accent" : ""}`}>
-                        {row.allow_sensitive ? "yes" : "no"}
-                      </span>
-                    </td>
-                    <td data-label="Expires">
-                      <span className="mono muted" title={row.expires_at}>
-                        {expiryLabel(row)}
-                      </span>
-                    </td>
-                    <td className="actions-cell" data-label="">
-                      {row.revoked_at ? (
-                        <span className="pill">revoked</span>
-                      ) : (
-                        <span className="actions">
-                          {/* the span carries the tooltip: disabled buttons get no pointer events */}
-                          <span title={blocker}>
-                            <Button
-                              label="Reveal"
-                              disabled={busy || blocker !== undefined}
-                              onClick={() => void reveal(row)}
-                            />
-                          </span>
-                          <Button
-                            label="Revoke"
-                            variant="danger"
-                            disabled={busy}
-                            onClick={() =>
-                              setPending(() => async (token: string) => {
-                                await api("DELETE", `/api/admin/tokens/${row.key_id}`, undefined, {
-                                  stepUpToken: token,
-                                });
-                                await load();
-                              })
-                            }
-                          />
-                        </span>
-                      )}
-                    </td>
+            <div className="table-scroll" tabIndex={0} role="region" aria-label="Operator tokens">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Label</th>
+                    <th>Key ID</th>
+                    <th>Sensitive</th>
+                    <th>Expires</th>
+                    <th className="actions-cell" aria-label="Actions" />
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          <Pagination
-            page={pagedTokens.page}
-            pageCount={pagedTokens.pageCount}
-            total={pagedTokens.total}
-            pageSize={pageSize}
-            onPageChange={setPage}
-            onPageSizeChange={setPageSize}
-          />
+                </thead>
+                <tbody>
+                  {pagedTokens.slice.map((row) => {
+                    const blocker = revealBlocker(row);
+                    return (
+                      <tr key={row.key_id}>
+                        <td data-label="Label">
+                          <span className="cell-main" title={row.label}>
+                            {truncate(row.label, 28)}
+                          </span>
+                        </td>
+                        <td data-label="Key ID">
+                          <span className="mono">{row.key_id}</span>
+                        </td>
+                        <td data-label="Sensitive">
+                          <span className={`pill ${row.allow_sensitive ? "accent" : ""}`}>
+                            {row.allow_sensitive ? "yes" : "no"}
+                          </span>
+                        </td>
+                        <td data-label="Expires">
+                          <span className="mono muted" title={row.expires_at}>
+                            {expiryLabel(row)}
+                          </span>
+                        </td>
+                        <td className="actions-cell" data-label="">
+                          {row.revoked_at ? (
+                            <span className="pill">revoked</span>
+                          ) : (
+                            <span className="actions">
+                              {/* the span carries the tooltip: disabled buttons get no pointer events */}
+                              <span title={blocker}>
+                                <Button
+                                  label="Reveal"
+                                  disabled={busy || blocker !== undefined}
+                                  onClick={() => void reveal(row)}
+                                />
+                              </span>
+                              <Button
+                                label="Revoke"
+                                variant="danger"
+                                disabled={busy}
+                                onClick={() =>
+                                  setPending(() => async (token: string) => {
+                                    await api("DELETE", `/api/admin/tokens/${row.key_id}`, undefined, {
+                                      stepUpToken: token,
+                                    });
+                                    await load();
+                                  })
+                                }
+                              />
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <Pagination
+              page={pagedTokens.page}
+              pageCount={pagedTokens.pageCount}
+              total={pagedTokens.total}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+            />
           </>
         )}
       </div>

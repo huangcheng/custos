@@ -62,8 +62,12 @@ identifiers truncate with `title`.
 - Cards radius 18, hairline border, one soft shadow; grouping inside a card
   or drawer is a sunk **panel** (radius 12), never a nested card.
 - Table rhythm 12/18 head, 15/18 rows, accent-tinted hover on pointer
-  devices only; the header row is pinned inside a card bounded to 72vh so a
-  long inventory scrolls under it. Row actions are right-aligned. Lists are
+  devices only. A flush inventory card is a column: only the rows region
+  (`.table-scroll`) scrolls, the header row pins to it and the pager is the
+  card's fixed foot — a long inventory never carries the header or the pager
+  away. On a desktop list page (Items, Keys, Audit; >900px) the page fits the
+  viewport, so the document does not scroll at all; elsewhere the card is
+  bounded to 72vh with the same foot. Row actions are right-aligned. Lists are
   paginated on the client (the Janus idiom): the whole list is loaded once,
   then sliced 20/50/100/200 with numbered pages and a "N rows · page X / Y"
   caption — never a "Load more" cursor. At 680px and below, inventory rows
@@ -87,8 +91,8 @@ identifiers truncate with `title`.
   resolves it. A loading inventory says so instead of showing an empty state.
 - **Badges** mono 10.5px in a 6px radius; audit results use status dots
   (`ok` / `fail`), never colour alone.
-- **Audit detail** renders as an ink code block behind a keyboard-reachable
-  row toggle.
+- **Audit detail** expands behind a keyboard-reachable row toggle into
+  `key=value` rows.
 - **Stats** sit in a labelled grid (`dl.stats`), counts in tabular numerals.
 - **Time cells** show the operator's wall clock (`HH:MM:SS` today,
   `MM-DD HH:MM:SS` otherwise, older rows dimmed) with the raw UTC in the

@@ -1504,12 +1504,26 @@ try {
     const caption = document.querySelector(".pagination-caption")?.textContent.replace(/\s+/g, " ").trim();
     const th = document.querySelector(".card.flush table th");
     const time = document.querySelector(".event-time");
+    const foot = document.querySelector(".card.flush .pagination");
+    const card = document.querySelector(".card.flush");
+    const rowsBox = document.querySelector(".card.flush .table-scroll");
+    // the card's border-box bottom minus its border: the foot sits on the
+    // card's inner bottom edge
+    const innerBottom = card
+      ? card.getBoundingClientRect().bottom - parseFloat(getComputedStyle(card).borderBottomWidth)
+      : NaN;
     return {
       caption,
       sizeSelect: !!document.querySelector('.pagination select[aria-label="Rows per page"]'),
       pagerButtons: [...document.querySelectorAll(".pagination .page-btn")].every((b) => b.classList.contains("ghost")),
       thSticky: th ? cs(th).position : null,
-      cardBounded: cs(document.querySelector(".card.flush")).maxHeight !== "none",
+      // a list page fits the viewport: the document has nothing to scroll and
+      // the pager is the card's foot — its last row, flush with the card's
+      // inner bottom edge, inside the viewport without scrolling
+      pageScrolls: document.documentElement.scrollHeight > window.innerHeight + 1,
+      pagerIsFoot: !!foot && Math.abs(foot.getBoundingClientRect().bottom - innerBottom) <= 0.5 && foot.getBoundingClientRect().bottom <= window.innerHeight + 1,
+      // the rows region is the only scroller, so it must be keyboard-reachable
+      rowsFocusable: rowsBox?.tabIndex === 0,
       scrollbar: cs(document.documentElement).scrollbarWidth,
       timeLabel: time?.textContent.trim(),
       timeTitle: time?.getAttribute("title"),
@@ -1518,7 +1532,8 @@ try {
   ok(/\d+ rows?/.test(pager.caption || ""), `the items list ends with a row count (${pager.caption})`);
   ok(pager.sizeSelect, "the pager offers a rows-per-page choice");
   ok(pager.pagerButtons, "pager buttons are ghost controls, never primary actions");
-  ok(pager.thSticky === "sticky" && pager.cardBounded, `the table header is pinned inside a bounded card (${pager.thSticky})`);
+  ok(pager.thSticky === "sticky" && !pager.pageScrolls && pager.pagerIsFoot, `the items page fits the viewport with the pager as the card's foot (th ${pager.thSticky}, page scrolls ${pager.pageScrolls}, foot ${pager.pagerIsFoot})`);
+  ok(pager.rowsFocusable, "the rows region is keyboard-focusable (it is the only scroller)");
   ok(pager.scrollbar === "thin", `one thin scrollbar language (${pager.scrollbar})`);
   ok(
     /^([0-9]{2}:[0-9]{2}:[0-9]{2}|[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2})$/.test(pager.timeLabel || ""),
@@ -1563,6 +1578,42 @@ try {
       total: Number((document.querySelector(".pagination-caption")?.textContent || "").match(/(\d+) rows?/)?.[1]),
     }));
     ok(p1.rows === p1.pageSize && p1.pageSize === 20, `page 1 holds one page size of rows (${p1.rows} of ${p1.pageSize})`);
+    // operator report: 「paginations shouldn't be scrolled with table content,
+    // including table headers」. Measured, not read off computed styles: scroll
+    // the rows to the end and prove the header's rect stays on the box top,
+    // the pager's rect does not move, and the page itself has nothing to scroll.
+    const pinned = await page.evaluate(() => {
+      const need = (sel) => {
+        const el = document.querySelector(sel);
+        if (!el) throw new Error(`pinned probe: ${sel} missing`);
+        return el;
+      };
+      const card = need(".card.flush");
+      const rows = need(".card.flush .table-scroll");
+      const th = need(".card.flush table th");
+      const pager = need(".card.flush .pagination");
+      const top = (el) => el.getBoundingClientRect().top;
+      const before = { th: top(th), pager: top(pager) };
+      rows.scrollTop = rows.scrollHeight;
+      const after = { th: top(th), pager: top(pager), box: top(rows) };
+      window.scrollTo(0, 600);
+      const foot = pager.getBoundingClientRect();
+      return {
+        scrollable: rows.scrollHeight > rows.clientHeight + 1,
+        scrollTop: rows.scrollTop,
+        thOnBox: Math.abs(after.th - after.box) < 1,
+        thStayed: Math.abs(after.th - before.th) < 1,
+        pagerStayed: Math.abs(after.pager - before.pager) < 1,
+        pagerInView: foot.top >= 0 && foot.bottom <= window.innerHeight + 1,
+        pageScrollY: window.scrollY,
+      };
+    });
+    ok(pinned.scrollable && pinned.scrollTop > 0, `the key rows scroll inside the card (${pinned.scrollTop}px)`);
+    ok(pinned.thOnBox && pinned.thStayed, `the table header stays pinned to the top of the scrolling rows (${JSON.stringify(pinned)})`);
+    ok(
+      pinned.pagerStayed && pinned.pagerInView && pinned.pageScrollY === 0,
+      `the pager is the card's fixed foot: it does not move while the rows scroll, stays in view, and the page does not scroll (${JSON.stringify(pinned)})`,
+    );
     ok(
       await page.evaluate(() => {
         const b = [...document.querySelectorAll(".page-btn")];
@@ -1653,14 +1704,29 @@ try {
       if (!sb) throw new Error("no .sidebar on the page");
       const td = document.querySelector(".card.flush tbody td");
       const thead = document.querySelector(".card.flush thead");
+      // only /settings can legitimately have no .card.flush: its default tab
+      // is "account" and the tokens card mounts on the "tokens" tab alone.
+      // /items and /audit are known to have a table (the wait above)
+      const card = document.querySelector(".card.flush");
+      const rowsBox = card?.querySelector(".table-scroll") ?? null;
       return {
         overflow: de.scrollWidth > de.clientWidth,
         sidebarH: Math.round(sb.getBoundingClientRect().height),
         tdDisplay: td ? getComputedStyle(td).display : null,
         theadDisplay: thead ? getComputedStyle(thead).display : null,
+        // no viewport fit on a phone: the rows are cards, not a scroll box
+        rowsOverflow: rowsBox ? getComputedStyle(rowsBox).overflow : null,
+        cardCap: card ? getComputedStyle(card).maxHeight : null,
       };
     });
     ok(!narrow.overflow, `${route}@390: no horizontal page overflow`);
+    // /settings' default tab renders no tokens card at all; everywhere else
+    // the rows region must be present and not a scroll box
+    const noCard = narrow.rowsOverflow === null || narrow.cardCap === null;
+    ok(
+      (route === "/settings" && noCard) || (narrow.rowsOverflow === "visible" && narrow.cardCap === "none"),
+      `${route}@390: no viewport fit — the rows are not a scroll box on a phone (${JSON.stringify(narrow)})`,
+    );
     // bounded both ways: a collapsed bar must not pass as "sizes to its content"
     ok(narrow.sidebarH > 0 && narrow.sidebarH <= 130, `${route}@390: the top bar sizes to its content (${narrow.sidebarH}px)`);
     if (route !== "/settings") {
@@ -1670,6 +1736,35 @@ try {
       );
     }
   }
+} finally {
+  await page.cdp("Emulation.clearDeviceMetricsOverride", {});
+}
+// the layout between the two extremes: at 800×600 the sidebar is a top bar,
+// no list-page fit applies, and the card keeps its 72vh bound — the rows
+// still scroll inside it with the pager as the card's fixed foot
+await page.cdp("Emulation.setDeviceMetricsOverride", { width: 800, height: 600, deviceScaleFactor: 1, mobile: false });
+try {
+  await page.goto(`${BASE}/audit`);
+  await until(() => page.evaluate(() => !!document.querySelector(".card.flush .table-scroll table th")), "the audit rows at 800");
+  const mid = await page.evaluate(() => {
+    const card = document.querySelector(".card.flush");
+    const rows = card.querySelector(".table-scroll");
+    const pager = card.querySelector(".pagination");
+    const top = (el) => el.getBoundingClientRect().top;
+    const before = top(pager);
+    rows.scrollTop = rows.scrollHeight;
+    const innerBottom = card.getBoundingClientRect().bottom - parseFloat(getComputedStyle(card).borderBottomWidth);
+    return {
+      cardCap: getComputedStyle(card).maxHeight,
+      scrollable: rows.scrollHeight > rows.clientHeight + 1,
+      scrollTop: rows.scrollTop,
+      thOnBox: Math.abs(top(card.querySelector("table th")) - top(rows)) < 1,
+      pagerStayed: Math.abs(top(pager) - before) < 1,
+      pagerIsFoot: Math.abs(pager.getBoundingClientRect().bottom - innerBottom) <= 0.5,
+    };
+  });
+  ok(mid.cardCap !== "none" && mid.scrollable && mid.scrollTop > 0, `audit@800: the bounded card still scrolls its rows inside (${JSON.stringify(mid)})`);
+  ok(mid.thOnBox && mid.pagerStayed && mid.pagerIsFoot, `audit@800: the header stays pinned and the pager stays the card's fixed foot (${JSON.stringify(mid)})`);
 } finally {
   await page.cdp("Emulation.clearDeviceMetricsOverride", {});
 }

@@ -192,85 +192,87 @@ export function Audit() {
           emptyState()
         ) : (
           <>
-            <table>
-              <thead>
-                <tr>
-                  <th>When</th>
-                  <th>Actor</th>
-                  <th>Action</th>
-                  <th>Item</th>
-                  <th>Result</th>
-                </tr>
-              </thead>
-              <tbody>
-                {paged.slice.map((row) => (
-                  <Fragment key={row.id}>
-                    <tr
-                      className="clickable"
-                      onClick={() => setOpen((prev) => (prev === row.id ? null : row.id))}
-                    >
-                      <td data-label="When">
-                        {/* a real button so the disclosure works from the keyboard */}
-                        <button
-                          type="button"
-                          className="ghost row-toggle"
-                          aria-expanded={open === row.id}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            setOpen((prev) => (prev === row.id ? null : row.id));
-                          }}
-                        >
-                          <IconChevron size={12} />
-                          <EventTime iso={row.ts} />
-                        </button>
-                      </td>
-                      <td data-label="Actor">
-                        <div className="cell-col">
-                          <span className="cell-main" title={row.actor_label}>
-                            {truncate(row.actor_label, 20)}
+            <div className="table-scroll" tabIndex={0} role="region" aria-label="Audit">
+              <table>
+                <thead>
+                  <tr>
+                    <th>When</th>
+                    <th>Actor</th>
+                    <th>Action</th>
+                    <th>Item</th>
+                    <th>Result</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {paged.slice.map((row) => (
+                    <Fragment key={row.id}>
+                      <tr
+                        className="clickable"
+                        onClick={() => setOpen((prev) => (prev === row.id ? null : row.id))}
+                      >
+                        <td data-label="When">
+                          {/* a real button so the disclosure works from the keyboard */}
+                          <button
+                            type="button"
+                            className="ghost row-toggle"
+                            aria-expanded={open === row.id}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setOpen((prev) => (prev === row.id ? null : row.id));
+                            }}
+                          >
+                            <IconChevron size={12} />
+                            <EventTime iso={row.ts} />
+                          </button>
+                        </td>
+                        <td data-label="Actor">
+                          <div className="cell-col">
+                            <span className="cell-main" title={row.actor_label}>
+                              {truncate(row.actor_label, 20)}
+                            </span>
+                            <span className="cell-sub mono">{row.actor_kind}</span>
+                          </div>
+                        </td>
+                        <td data-label="Action">
+                          <span className="mono">{row.action}</span>
+                        </td>
+                        <td data-label="Item">
+                          <span className="mono">{row.item_name ? truncate(row.item_name, 24) : "—"}</span>
+                        </td>
+                        <td data-label="Result">
+                          <span className={`status ${row.ok ? "ok" : "fail"}`}>
+                            {row.ok ? "ok" : "fail"}
                           </span>
-                          <span className="cell-sub mono">{row.actor_kind}</span>
-                        </div>
-                      </td>
-                      <td data-label="Action">
-                        <span className="mono">{row.action}</span>
-                      </td>
-                      <td data-label="Item">
-                        <span className="mono">{row.item_name ? truncate(row.item_name, 24) : "—"}</span>
-                      </td>
-                      <td data-label="Result">
-                        <span className={`status ${row.ok ? "ok" : "fail"}`}>
-                          {row.ok ? "ok" : "fail"}
-                        </span>
-                      </td>
-                    </tr>
-                    {open === row.id ? (
-                      <tr className="detail-row">
-                        <td colSpan={5}>
-                          {/* the sibling idiom: key=value rows, not a JSON blob —
-                              plain values read at a glance, structured ones
-                              stay compact JSON in the value column */}
-                          {Object.keys(row.detail).length === 0 ? (
-                            // a list/read action records no detail: say so
-                            // rather than rendering an empty sunk row
-                            <p className="detail-empty">No detail recorded for this entry.</p>
-                          ) : (
-                            <dl className="detail-kv">
-                              {Object.entries(row.detail).map(([key, value]) => (
-                                <Fragment key={key}>
-                                  <dt>{key}</dt>
-                                  <dd>{typeof value === "string" ? value : JSON.stringify(value)}</dd>
-                                </Fragment>
-                              ))}
-                            </dl>
-                          )}
                         </td>
                       </tr>
-                    ) : null}
-                  </Fragment>
-                ))}
-              </tbody>
-            </table>
+                      {open === row.id ? (
+                        <tr className="detail-row">
+                          <td colSpan={5}>
+                            {/* the sibling idiom: key=value rows, not a JSON blob —
+                                plain values read at a glance, structured ones
+                                stay compact JSON in the value column */}
+                            {Object.keys(row.detail).length === 0 ? (
+                              // a list/read action records no detail: say so
+                              // rather than rendering an empty sunk row
+                              <p className="detail-empty">No detail recorded for this entry.</p>
+                            ) : (
+                              <dl className="detail-kv">
+                                {Object.entries(row.detail).map(([key, value]) => (
+                                  <Fragment key={key}>
+                                    <dt>{key}</dt>
+                                    <dd>{typeof value === "string" ? value : JSON.stringify(value)}</dd>
+                                  </Fragment>
+                                ))}
+                              </dl>
+                            )}
+                          </td>
+                        </tr>
+                      ) : null}
+                    </Fragment>
+                  ))}
+                </tbody>
+              </table>
+            </div>
             <Pagination
               page={paged.page}
               pageCount={paged.pageCount}

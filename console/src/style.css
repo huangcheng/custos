@@ -540,14 +540,47 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 /* a wide table scrolls inside its card rather than pushing the page */
 /* a wide table scrolls inside its card rather than pushing the page; the
    header row stays pinned while a long inventory scrolls under it */
-.card.flush { padding: 0; overflow: auto; max-height: min(72vh, 760px); scrollbar-width: thin; }
+/* a flush inventory card is a column: the rows region is the only part that
+   scrolls, the header pins to it and the pager is the card's fixed foot — a
+   long inventory never carries either away. overflow stays auto as a fallback
+   for a state rendered straight into the card (an EmptyState taller than a
+   short viewport keeps its action reachable); the rows region itself never
+   overflows the card because it shrinks to fit. Outside a desktop list page
+   the card is bounded to 72vh so the same shape holds on a scrolling page */
+.card.flush { padding: 0; display: flex; flex-direction: column; overflow: auto; max-height: min(72vh, 760px); }
+/* the rows region is the page's only vertical scroller on a desktop list
+   page, so it is focusable (tabIndex in the screens): a keyboard-only
+   operator can reach it and scroll the rows. Its 200px floor (header + three
+   rows) keeps a short laptop viewport from squeezing it to a sliver: the
+   page scrolls there instead */
+.table-scroll { flex: 0 1 auto; min-height: 200px; overflow: auto; scrollbar-width: thin; }
+.table-scroll:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 
-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+/* list pages (Items, Keys, Audit) fit the viewport on a desktop: the document
+   never scrolls, the card takes up to the remaining height (never more than
+   its rows — a short inventory keeps the pager right under the last row) and
+   only the rows move. A 640px floor keeps the rows usable on a tiny viewport
+   (the page scrolls there). Narrower layouts keep the page scroll with the
+   same card foot */
+@media (min-width: 901px) {
+  .workspace.list-page { height: 100vh; height: 100dvh; min-height: 640px; padding-bottom: 32px; }
+  .workspace.list-page > .stack { flex: 1 1 auto; min-height: 0; }
+  .workspace.list-page > .stack > .card.flush { flex: 0 1 auto; min-height: 0; max-height: none; }
+}
 
-.card.flush > table th:first-child,
-.card.flush > table td:first-child { padding-left: 18px; }
-.card.flush > table th:last-child,
-.card.flush > table td:last-child { padding-right: 18px; }
+table {
+  width: 100%;
+  /* separate borders: a pinned th is unreliable under collapsed borders in
+     WebKit, and every rule here is a per-cell bottom line, so nothing moves */
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+
+.card.flush .table-scroll > table th:first-child,
+.card.flush .table-scroll > table td:first-child { padding-left: 18px; }
+.card.flush .table-scroll > table th:last-child,
+.card.flush .table-scroll > table td:last-child { padding-right: 18px; }
 
 th {
   text-align: left;
@@ -562,8 +595,9 @@ th {
   border-bottom: 1px solid var(--line);
   white-space: nowrap;
 }
-/* pinned only inside the container that actually scrolls (the bounded card;
-   .table-inset only scrolls sideways, so a sticky th there is a no-op) */
+/* pinned to the scrolling rows region (the only container that scrolls
+   vertically; .table-inset only scrolls sideways, so a sticky th there is a
+   no-op) */
 .card.flush th { position: sticky; top: 0; z-index: 1; }
 
 td { padding: 15px 16px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
@@ -604,9 +638,11 @@ th.actions-cell, td.actions-cell { text-align: right; }
 
 /* the pager (sibling idiom): count on the left, rows-per-page and the page
    window on the right; ghost buttons only — a page link is never a primary
-   action. The current page carries the ink/accent pairing of the segment. */
+   action. The current page carries the ink/accent pairing of the segment.
+   Inside a flush card it is the fixed foot under the scrolling rows. */
 .pagination {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
@@ -644,12 +680,13 @@ th.actions-cell, td.actions-cell { text-align: right; }
    Scoped under .workspace so these rules outrank the desktop edge-padding
    rules on first/last cells; the inset table in Settings stacks the same way. */
 @media (max-width: 680px) {
-  .card.flush { overflow: visible; max-height: none; }
+  .card.flush { display: block; overflow: visible; max-height: none; }
+  .table-scroll { min-height: 0; overflow: visible; }
   .table-inset { border: 0; border-radius: 0; overflow: visible; }
-  .workspace :is(.card.flush, .table-inset) > table,
-  .workspace :is(.card.flush, .table-inset) > table tbody { display: block; }
-  .workspace :is(.card.flush, .table-inset) > table thead { display: none; }
-  .workspace :is(.card.flush, .table-inset) > table tbody tr {
+  .workspace :is(.card.flush .table-scroll, .table-inset) > table,
+  .workspace :is(.card.flush .table-scroll, .table-inset) > table tbody { display: block; }
+  .workspace :is(.card.flush .table-scroll, .table-inset) > table thead { display: none; }
+  .workspace :is(.card.flush .table-scroll, .table-inset) > table tbody tr {
     display: block;
     margin: 12px;
     border: 1px solid var(--line-soft);
@@ -657,9 +694,9 @@ th.actions-cell, td.actions-cell { text-align: right; }
     background: var(--surface);
     overflow: hidden;
   }
-  .workspace :is(.card.flush, .table-inset) > table td,
-  .workspace :is(.card.flush, .table-inset) > table td:first-child,
-  .workspace :is(.card.flush, .table-inset) > table td:last-child {
+  .workspace :is(.card.flush .table-scroll, .table-inset) > table td,
+  .workspace :is(.card.flush .table-scroll, .table-inset) > table td:first-child,
+  .workspace :is(.card.flush .table-scroll, .table-inset) > table td:last-child {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -668,7 +705,7 @@ th.actions-cell, td.actions-cell { text-align: right; }
     padding: 10px 13px;
     text-align: right;
   }
-  .workspace :is(.card.flush, .table-inset) > table td::before {
+  .workspace :is(.card.flush .table-scroll, .table-inset) > table td::before {
     content: attr(data-label);
     flex-shrink: 0;
     text-align: left;
@@ -677,14 +714,14 @@ th.actions-cell, td.actions-cell { text-align: right; }
     text-transform: uppercase;
     color: var(--text-dim);
   }
-  .workspace :is(.card.flush, .table-inset) > table td[data-label=""] { display: block; padding: 8px 13px 12px; border-top: 1px dashed var(--line-soft); }
-  .workspace :is(.card.flush, .table-inset) > table td[data-label=""]::before { display: none; }
-  .workspace :is(.card.flush, .table-inset) > table td[data-label=""] .actions { justify-content: stretch; }
+  .workspace :is(.card.flush .table-scroll, .table-inset) > table td[data-label=""] { display: block; padding: 8px 13px 12px; border-top: 1px dashed var(--line-soft); }
+  .workspace :is(.card.flush .table-scroll, .table-inset) > table td[data-label=""]::before { display: none; }
+  .workspace :is(.card.flush .table-scroll, .table-inset) > table td[data-label=""] .actions { justify-content: stretch; }
   /* the tooltip pattern wraps a button in a span: every action child stretches alike */
-  .workspace :is(.card.flush, .table-inset) > table td[data-label=""] .actions > * { flex: 1 1 0; min-width: 0; }
-  .workspace :is(.card.flush, .table-inset) > table td[data-label=""] .actions > span > button { width: 100%; }
-  .workspace .card.flush > table tr.detail-row { margin: -6px 12px 12px; border: 0; background: transparent; overflow: visible; }
-  .workspace .card.flush > table tr.detail-row > td { display: block; padding: 0; text-align: left; border: 0; background: transparent !important; }
+  .workspace :is(.card.flush .table-scroll, .table-inset) > table td[data-label=""] .actions > * { flex: 1 1 0; min-width: 0; }
+  .workspace :is(.card.flush .table-scroll, .table-inset) > table td[data-label=""] .actions > span > button { width: 100%; }
+  .workspace .card.flush .table-scroll > table tr.detail-row { margin: -6px 12px 12px; border: 0; background: transparent; overflow: visible; }
+  .workspace .card.flush .table-scroll > table tr.detail-row > td { display: block; padding: 0; text-align: left; border: 0; background: transparent !important; }
 }
 
 /* ---------- badges / status ---------- */

@@ -173,64 +173,66 @@ export function Keys({ onSignOut }: { onSignOut: () => void }) {
     }
     return (
       <>
-      <table>
-        <thead>
-          <tr>
-            <th>Label</th>
-            <th>Key ID</th>
-            <th>Expires</th>
-            <th className="actions-cell" aria-label="Actions" />
-          </tr>
-        </thead>
-        <tbody>
-          {paged.slice.map((row) => {
-            const blocker = revealBlocker(row);
-            return (
-              <tr key={row.key_id}>
-                <td data-label="Label">
-                  <span className="cell-main" title={row.label}>
-                    {truncate(row.label, 28)}
-                  </span>
-                </td>
-                <td data-label="Key ID">
-                  <span className="mono">{row.key_id}</span>
-                </td>
-                <td data-label="Expires">
-                  <span className="mono muted" title={row.expires_at ?? undefined}>
-                    {expiryLabel(row)}
-                  </span>
-                </td>
-                <td className="actions-cell" data-label="">
-                  <span className="actions">
-                    {/* the span carries the tooltip: disabled buttons get no pointer events */}
-                    <span title={blocker}>
-                      <Button
-                        label="Reveal"
-                        onClick={() => void reveal(row)}
-                        disabled={busy || blocker !== undefined}
-                      />
-                    </span>
-                    <Button
-                      label="Delete"
-                      variant="danger"
-                      onClick={() => revoke(row.key_id)}
-                      disabled={busy}
-                    />
-                  </span>
-                </td>
+        <div className="table-scroll" tabIndex={0} role="region" aria-label="Keys">
+          <table>
+            <thead>
+              <tr>
+                <th>Label</th>
+                <th>Key ID</th>
+                <th>Expires</th>
+                <th className="actions-cell" aria-label="Actions" />
               </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      <Pagination
-        page={paged.page}
-        pageCount={paged.pageCount}
-        total={paged.total}
-        pageSize={pageSize}
-        onPageChange={setPage}
-        onPageSizeChange={setPageSize}
-      />
+            </thead>
+            <tbody>
+              {paged.slice.map((row) => {
+                const blocker = revealBlocker(row);
+                return (
+                  <tr key={row.key_id}>
+                    <td data-label="Label">
+                      <span className="cell-main" title={row.label}>
+                        {truncate(row.label, 28)}
+                      </span>
+                    </td>
+                    <td data-label="Key ID">
+                      <span className="mono">{row.key_id}</span>
+                    </td>
+                    <td data-label="Expires">
+                      <span className="mono muted" title={row.expires_at ?? undefined}>
+                        {expiryLabel(row)}
+                      </span>
+                    </td>
+                    <td className="actions-cell" data-label="">
+                      <span className="actions">
+                        {/* the span carries the tooltip: disabled buttons get no pointer events */}
+                        <span title={blocker}>
+                          <Button
+                            label="Reveal"
+                            onClick={() => void reveal(row)}
+                            disabled={busy || blocker !== undefined}
+                          />
+                        </span>
+                        <Button
+                          label="Delete"
+                          variant="danger"
+                          onClick={() => revoke(row.key_id)}
+                          disabled={busy}
+                        />
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <Pagination
+          page={paged.page}
+          pageCount={paged.pageCount}
+          total={paged.total}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+        />
       </>
     );
   };

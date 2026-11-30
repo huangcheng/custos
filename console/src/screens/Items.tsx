@@ -177,64 +177,66 @@ export function Items({ onSignOut }: { onSignOut: () => void }) {
     }
     return (
       <>
-        <table>
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th className="num">Fields</th>
-              <th className="num">Revision</th>
-              <th>Updated</th>
-              <th className="actions-cell" aria-label="Actions" />
-            </tr>
-          </thead>
-          <tbody>
-            {paged.slice.map((row) => {
-              const secrets = row.fields.filter((f) => f.secret).length;
-              return (
-                <tr key={row.name}>
-                  <td data-label="Name">
-                    <span className="cell-stack">
-                      <span className="mono cell-main" title={row.name}>
-                        {truncate(row.name, 40)}
+        <div className="table-scroll" tabIndex={0} role="region" aria-label="Items">
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th className="num">Fields</th>
+                <th className="num">Revision</th>
+                <th>Updated</th>
+                <th className="actions-cell" aria-label="Actions" />
+              </tr>
+            </thead>
+            <tbody>
+              {paged.slice.map((row) => {
+                const secrets = row.fields.filter((f) => f.secret).length;
+                return (
+                  <tr key={row.name}>
+                    <td data-label="Name">
+                      <span className="cell-stack">
+                        <span className="mono cell-main" title={row.name}>
+                          {truncate(row.name, 40)}
+                        </span>
+                        {row.deleted ? <span className="pill danger">deleted</span> : null}
                       </span>
-                      {row.deleted ? <span className="pill danger">deleted</span> : null}
-                    </span>
-                  </td>
-                  <td className="num" data-label="Fields">
-                    <span className="cell-stack">
-                      {row.fields.length}
-                      <span className="muted">
-                        {" "}
-                        · {secrets} {secrets === 1 ? "secret" : "secrets"}
+                    </td>
+                    <td className="num" data-label="Fields">
+                      <span className="cell-stack">
+                        {row.fields.length}
+                        <span className="muted">
+                          {" "}
+                          · {secrets} {secrets === 1 ? "secret" : "secrets"}
+                        </span>
                       </span>
-                    </span>
-                  </td>
-                  <td className="num" data-label="Revision">
-                    {row.revision}
-                  </td>
-                  <td data-label="Updated">
-                    <EventTime iso={row.updated_at} />
-                  </td>
-                  <td className="actions-cell" data-label="">
-                    <span className="actions">
-                      <Button label="Open" variant="ghost" onClick={() => setOpen(row.name)} />
-                      {row.deleted ? (
-                        <Button
-                          label="Purge"
-                          variant="danger"
-                          onClick={() => {
-                            purgeState.reset();
-                            setPurge({ name: row.name });
-                          }}
-                        />
-                      ) : null}
-                    </span>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                    </td>
+                    <td className="num" data-label="Revision">
+                      {row.revision}
+                    </td>
+                    <td data-label="Updated">
+                      <EventTime iso={row.updated_at} />
+                    </td>
+                    <td className="actions-cell" data-label="">
+                      <span className="actions">
+                        <Button label="Open" variant="ghost" onClick={() => setOpen(row.name)} />
+                        {row.deleted ? (
+                          <Button
+                            label="Purge"
+                            variant="danger"
+                            onClick={() => {
+                              purgeState.reset();
+                              setPurge({ name: row.name });
+                            }}
+                          />
+                        ) : null}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
         <Pagination
           page={paged.page}
           pageCount={paged.pageCount}

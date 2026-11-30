@@ -25,6 +25,21 @@ const NAV = [
   { href: "/settings", label: "Settings", icon: IconSettings },
 ];
 
+type Screen = "items" | "keys" | "audit" | "settings" | "device";
+
+// one route table for the screen and its layout: Items is the fallback for
+// "/", "/index.html" and any other path
+function screenFor(path: string): Screen {
+  if (/^\/keys(\/|$)/.test(path)) return "keys";
+  if (/^\/audit(\/|$)/.test(path)) return "audit";
+  if (/^\/settings(\/|$)/.test(path)) return "settings";
+  if (/^\/device(\/|$)/.test(path)) return "device";
+  return "items";
+}
+
+// the list screens: a flush inventory fills the viewport on a desktop
+const LIST_SCREENS: ReadonlySet<Screen> = new Set(["items", "keys", "audit"]);
+
 export function App() {
   const [boot, setBoot] = useState<Boot>({ phase: "loading" });
   const [path, setPath] = useState(() => window.location.pathname);
@@ -168,31 +183,38 @@ export function App() {
     );
   }
 
+  const screen = screenFor(path);
   const renderRoute = (authStatus: AuthStatus) => {
-    if (path === "/keys" || path.startsWith("/keys/")) {
-      return <Keys onSignOut={() => void signOut()} />;
+    switch (screen) {
+      case "keys":
+        return <Keys onSignOut={() => void signOut()} />;
+      case "audit":
+        return <Audit />;
+      case "settings":
+        return (
+          <Settings
+            status={authStatus}
+            onSignOut={() => void signOut()}
+            onStatusChanged={() => void bootstrap()}
+          />
+        );
+      case "device":
+        // an authenticated operator still has to be able to approve a CLI login
+        return (
+          <Device
+            onNeedsLogin={() => go("/items", true)}
+            onDone={() => go("/items", true)}
+          />
+        );
+      default:
+        return <Items onSignOut={() => void signOut()} />;
     }
-    if (path === "/audit" || path.startsWith("/audit/")) return <Audit />;
-    if (path === "/settings" || path.startsWith("/settings/")) {
-      return (
-        <Settings
-          status={authStatus}
-          onSignOut={() => void signOut()}
-          onStatusChanged={() => void bootstrap()}
-        />
-      );
-    }
-    if (path === "/device" || path === "/device/" || path.startsWith("/device/")) {
-      // an authenticated operator still has to be able to approve a CLI login
-      return (
-        <Device
-          onNeedsLogin={() => go("/items", true)}
-          onDone={() => go("/items", true)}
-        />
-      );
-    }
-    return <Items onSignOut={() => void signOut()} />;
   };
+
+  // list pages fit the viewport on a desktop (style.css): only the rows move,
+  // the pinned header and the pager stay where they are. Read off the same
+  // route table as the screen, so the layout cannot drift from what renders
+  const listPage = LIST_SCREENS.has(screen);
 
   return (
     <div className="app">
@@ -246,7 +268,7 @@ export function App() {
           </button>
         </div>
       </aside>
-      <main className="workspace" id="main" tabIndex={-1}>
+      <main className={`workspace${listPage ? " list-page" : ""}`} id="main" tabIndex={-1}>
         {/* A minted secret must survive a route change: it lives above the
             screens, not inside one. */}
         {oneTime.oneTime ? (
