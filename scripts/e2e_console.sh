@@ -1741,6 +1741,102 @@ try {
 } finally {
   await page.cdp("Emulation.clearDeviceMetricsOverride", {});
 }
+// 10f. the items search filters the loaded inventory (operator report: 「no
+// search fields for items」) and Settings follows the sibling account page:
+// a summary card, a section rail on the left, its cards on the right.
+await page.cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+try {
+  await page.goto(`${BASE}/items`);
+  await until(() => page.evaluate(() => !!document.querySelector(".card.flush tbody tr")), "items before searching");
+  const setSearch = async (value) => {
+    await page.evaluate((v) => {
+      const input = document.querySelector('.search-field input[aria-label="Search items"]');
+      if (!input) throw new Error("the search field is missing");
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+      setter.call(input, v);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }, value);
+  };
+  const listState = () => page.evaluate(() => ({
+    rows: document.querySelectorAll(".card.flush tbody tr").length,
+    caption: document.querySelector(".pagination-caption")?.textContent.replace(/\s+/g, " ").trim(),
+    empty: document.querySelector(".empty")?.textContent.replace(/\s+/g, " ").trim() ?? null,
+    clearButton: !!document.querySelector(".empty button"),
+    emptyRole: document.querySelector(".empty")?.getAttribute("role") ?? null,
+    firstName: document.querySelector(".card.flush tbody td")?.textContent.trim() ?? null,
+    hasItem: (document.body.textContent || "").includes("cu-test-console-item"),
+  }));
+  const all = await listState();
+  await setSearch(ITEM);
+  await until(() => page.evaluate(() => /filtered from \d+ items/.test(document.querySelector(".pagination-caption")?.textContent || "")), "the filtered list");
+  const found = await listState();
+  // this fixture is unique: the item's own name matches exactly itself
+  ok(found.rows === 1 && found.firstName?.includes(ITEM), `the search narrows to the matching item (${JSON.stringify(found)})`);
+  ok(/filtered from \d+ items/.test(found.caption || ""), `the pager says the list is filtered (${found.caption})`);
+  // field names match too, not just item names: only this fixture carries a
+  // TOKEN field, so it is again the single match
+  await setSearch("TOKEN");
+  await until(() => page.evaluate(() => document.querySelectorAll(".card.flush tbody tr").length === 1), "the field-name match");
+  const byField = await listState();
+  ok(byField.rows === 1 && byField.firstName?.includes(ITEM), "a field name finds its item");
+  // case-insensitive (the operator types the name in any case)
+  await setSearch(ITEM.toUpperCase());
+  await until(() => page.evaluate(() => document.querySelectorAll(".card.flush tbody tr").length === 1), "the case-insensitive match");
+  ok(true, "an upper-case query still matches");
+  // notes match over the list's preview: the fixture's notes are "n"
+  await setSearch("n");
+  await until(() => page.evaluate(() => (document.body.textContent || "").includes("cu-test-console-item")), "the notes match");
+  ok((await listState()).hasItem, "a token from the notes finds its item");
+  await setSearch("nothing-matches-this-string");
+  await until(() => page.evaluate(() => !!document.querySelector(".empty")), "the no-match state");
+  const none = await listState();
+  ok(/Nothing matches/.test(none.empty || "") && none.clearButton, `a no-match state offers Clear search (${none.empty?.slice(0, 90)})`);
+  ok(none.emptyRole === "status", "the no-match state is a live region (role=status)");
+  await page.evaluate(() => [...document.querySelectorAll(".empty button")].find((b) => /Clear search/.test(b.textContent))?.click());
+  await until(() => page.evaluate((n) => !document.querySelector(".empty") && document.querySelectorAll(".card.flush tbody tr").length === n, all.rows), "the restored list");
+  const restored = await listState();
+  ok(restored.rows === all.rows && !restored.empty, `clearing the search restores exactly the earlier list (${restored.rows} of ${all.rows})`);
+
+  await page.goto(`${BASE}/settings`);
+  await until(() => page.evaluate(() => !!document.querySelector(".settings-tabs button")), "the settings rail");
+  const rail = await page.evaluate(async () => {
+    const tabs = [...document.querySelectorAll(".settings-tabs button")];
+    const nav = document.querySelector(".settings-tabs").getBoundingClientRect();
+    const content = document.querySelector(".settings-content").getBoundingClientRect();
+    // the summary must mirror live status, not constants: read it back
+    const st = await fetch("/api/auth/status", { credentials: "same-origin" }).then((r) => r.json());
+    return {
+      labels: tabs.map((b) => b.textContent.trim()),
+      vertical: new Set(tabs.map((b) => Math.round(b.getBoundingClientRect().left))).size === 1,
+      railLeft: Math.round(nav.left), railRight: Math.round(nav.right),
+      contentLeft: Math.round(content.left),
+      current: document.querySelector('.settings-tabs button[aria-current="page"]')?.textContent.trim(),
+      stats: [...document.querySelectorAll(".account-stats > div")].map((d) => `${d.querySelector("dt")?.textContent.trim()}=${d.querySelector("dd")?.textContent.trim()}`),
+      expected: [
+        "Password=Active",
+        `Two-factor=${st.totp_required ? "Enabled" : "Off"}`,
+        `Recovery codes=${st.recovery_available ? "Live" : "None"}`,
+        `Passkeys=${st.passkey_available ? "Registered" : st.passkey_configured ? "None" : "Off"}`,
+      ],
+      summary: !!document.querySelector(".account-summary img.brand-mark"),
+    };
+  });
+  ok(rail.labels.length === 3 && rail.vertical && rail.contentLeft > rail.railRight, `settings@1440: a vertical section rail with the cards on its right (${JSON.stringify(rail)})`);
+  ok(rail.current === "Account" && rail.summary, "the account summary card carries the icon and marks Account current");
+  ok(JSON.stringify(rail.stats) === JSON.stringify(rail.expected), `the summary mirrors live auth/status (${JSON.stringify(rail.stats)} vs ${JSON.stringify(rail.expected)})`);
+  await clickWhenReady("Operator tokens", ".settings-tabs", "the tokens section");
+  await until(() => page.evaluate(() => /Mint an operator token/.test(document.body.textContent || "")), "the tokens card");
+  ok(await page.evaluate(() => document.querySelector('.settings-tabs button[aria-current="page"]')?.textContent.trim() === "Operator tokens"), "the rail marks the tokens section current");
+  await clickWhenReady("Maintenance", ".settings-tabs", "the maintenance section");
+  await until(() => page.evaluate(() => /Key versions/.test(document.body.textContent || "")), "the maintenance card");
+  ok(true, "the maintenance section renders");
+  await clickWhenReady("^Account$", ".settings-tabs", "back to the account section");
+  await until(() => page.evaluate(() => [...document.querySelectorAll("button")].some((b) => /Enable TOTP/.test(b.textContent))), "the account cards again");
+  ok(true, "the account section comes back");
+} finally {
+  await page.cdp("Emulation.clearDeviceMetricsOverride", {});
+}
+
 // phone width: the top bar must size to its content (an implicit grid row
 // once stretched it to the leftover viewport height on short pages) and the
 // page must not scroll sideways
@@ -1773,9 +1869,22 @@ try {
         // no viewport fit on a phone: the rows are cards, not a scroll box
         rowsOverflow: rowsBox ? getComputedStyle(rowsBox).overflow : null,
         cardCap: card ? getComputedStyle(card).maxHeight : null,
+        // on a phone the settings rail is a row of equal cells, not a column
+        rail: document.querySelector(".settings-tabs")
+          ? {
+              oneRow: new Set([...document.querySelectorAll(".settings-tabs button")].map((b) => Math.round(b.getBoundingClientRect().top))).size === 1,
+              equalWidth: new Set([...document.querySelectorAll(".settings-tabs button")].map((b) => Math.round(b.getBoundingClientRect().width))).size === 1,
+              // no label may spill out of its cell (a nowrap label would paint
+              // over the neighbouring tab while widths still measured equal)
+              fits: [...document.querySelectorAll(".settings-tabs button")].every((b) => b.scrollWidth <= b.clientWidth + 1),
+            }
+          : null,
       };
     });
     ok(!narrow.overflow, `${route}@390: no horizontal page overflow`);
+    if (route === "/settings") {
+      ok(!!narrow.rail && narrow.rail.oneRow && narrow.rail.equalWidth && narrow.rail.fits, `settings@390: the section rail is one row of equal cells and no label spills (${JSON.stringify(narrow.rail)})`);
+    }
     // /settings' default tab renders no tokens card at all; everywhere else
     // the rows region must be present and not a scroll box
     const noCard = narrow.rowsOverflow === null || narrow.cardCap === null;

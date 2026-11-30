@@ -3,6 +3,7 @@ import type { ReactNode, SVGProps } from "react";
 // Hand-drawn 24-grid line icons (stroke 1.6, round caps): the console has no
 // icon dependency and does not need one for a dozen glyphs.
 type IconProps = Omit<SVGProps<SVGSVGElement>, "children"> & { size?: number };
+export type { IconProps };
 
 function Icon({ size = 16, children, ...rest }: IconProps & { children: ReactNode }) {
   return (
@@ -58,6 +59,15 @@ export function IconSettings(props: IconProps) {
       <path d="M4 7h8M18 7h2M4 17h4M14 17h6" />
       <circle cx="15" cy="7" r="2.2" />
       <circle cx="11" cy="17" r="2.2" />
+    </Icon>
+  );
+}
+
+export function IconSearch(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="M16 16 20.5 20.5" />
     </Icon>
   );
 }

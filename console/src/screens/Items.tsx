@@ -8,7 +8,7 @@ import { EmptyState } from "../components/EmptyState";
 import { EventTime } from "../components/EventTime";
 import { PageHeader } from "../components/PageHeader";
 import { Pagination } from "../components/Pagination";
-import { IconItems } from "../components/icons";
+import { IconClose, IconItems, IconSearch } from "../components/icons";
 import {
   emptyForm,
   formFromItem,
@@ -156,7 +156,25 @@ export function Items({ onSignOut }: { onSignOut: () => void }) {
     setPurge(null);
     void load();
   });
-  const { setPage, pageSize, setPageSize, paged } = usePagination(rows);
+  // search is client-side too (the whole inventory is already in memory):
+  // name, field names and notes all match, so a secret's location is findable
+  // by whatever the operator remembers of it. Notes match over the list
+  // endpoint's 256-char preview (routes_agent.py), not the full text — a
+  // full-text notes search would need a server-side filter.
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  const visible = q
+    ? rows.filter(
+        (r) =>
+          r.name.toLowerCase().includes(q) ||
+          r.notes.toLowerCase().includes(q) ||
+          r.fields.some((f) => f.name.toLowerCase().includes(q)),
+      )
+    : rows;
+  const { setPage, pageSize, setPageSize, paged } = usePagination(visible);
+  useEffect(() => {
+    setPage(1);
+  }, [q, setPage]);
 
   // loading, empty and populated are three distinct states: a list that has
   // not loaded yet must never read as an empty vault
@@ -172,6 +190,18 @@ export function Items({ onSignOut }: { onSignOut: () => void }) {
           action={<Button label="New item" variant="primary" onClick={() => setCreating(true)} />}
         >
           Create one to give your agents something to read.
+        </EmptyState>
+      );
+    }
+    if (visible.length === 0) {
+      // no mark: the component then keeps role="status", so a search that
+      // changes the result set is announced instead of appearing silently
+      return (
+        <EmptyState
+          title="Nothing matches"
+          action={<Button label="Clear search" onClick={() => setQuery("")} />}
+        >
+          No item name, field name or notes contain “{query.trim()}”.
         </EmptyState>
       );
     }
@@ -244,7 +274,14 @@ export function Items({ onSignOut }: { onSignOut: () => void }) {
           pageSize={pageSize}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          note={truncated ? `capped at ${rows.length} — the vault may hold more` : undefined}
+          note={
+            [
+              truncated ? `capped at ${rows.length} — the vault may hold more` : null,
+              q ? `filtered from ${rows.length} item${rows.length === 1 ? "" : "s"}` : null,
+            ]
+              .filter(Boolean)
+              .join(" · ") || undefined
+          }
         />
       </>
     );
@@ -261,6 +298,28 @@ export function Items({ onSignOut }: { onSignOut: () => void }) {
         }
       />
       {error ? <Notice kind="error">{error}</Notice> : null}
+      {/* a div, not a label: the input is named by aria-label, and a clear
+          button inside a label would be a second labelable descendant */}
+      <div className="search-field">
+        <IconSearch />
+        <input
+          type="search"
+          placeholder="Search items, fields, notes…"
+          aria-label="Search items"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        {query ? (
+          <button
+            type="button"
+            className="search-clear"
+            aria-label="Clear search"
+            onClick={() => setQuery("")}
+          >
+            <IconClose size={13} />
+          </button>
+        ) : null}
+      </div>
       <div className="card flush">{list()}</div>
       {creating ? (
         <ItemDrawer

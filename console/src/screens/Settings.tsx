@@ -7,7 +7,8 @@ import { EmptyState } from "../components/EmptyState";
 import { usePagination } from "../usePagination";
 import { PageHeader } from "../components/PageHeader";
 import { Pagination } from "../components/Pagination";
-import { IconKeys } from "../components/icons";
+import { IconKeys, IconSettings, IconShield, type IconProps } from "../components/icons";
+import type { ComponentType } from "react";
 import {
   KeyFormError,
   credentialAbout,
@@ -30,11 +31,19 @@ import type {
 
 type Tab = "account" | "tokens" | "maintenance";
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: "account", label: "Account" },
-  { id: "tokens", label: "Operator tokens" },
-  { id: "maintenance", label: "Maintenance" },
+const TABS: { id: Tab; label: string; icon: ComponentType<IconProps> }[] = [
+  { id: "account", label: "Account", icon: IconShield },
+  { id: "tokens", label: "Operator tokens", icon: IconKeys },
+  { id: "maintenance", label: "Maintenance", icon: IconSettings },
 ];
+
+/** the passkeys line in the summary: one word, read off live status (no
+ *  nested ternary — the console forbids them in JSX) */
+function passkeySummary(status: AuthStatus): string {
+  if (status.passkey_available) return "Registered";
+  if (status.passkey_configured) return "None";
+  return "Off";
+}
 
 export function Settings({
   status,
@@ -55,24 +64,66 @@ export function Settings({
         title="Settings"
         lede="Account security, operator tokens, and maintenance."
       />
-      <div className="segment" role="group" aria-label="Settings section">
-        {TABS.map(({ id, label }) => (
-          <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}>
-            {label}
-          </button>
-        ))}
+      {/* the sibling account-page composition (Janus): a summary card over a
+          left section rail and its cards. Identity stays a role, never a
+          hard-coded username — this vault has exactly one operator. */}
+      <section className="card account-summary" aria-label="Account summary">
+        <div className="account-summary-brand">
+          <img className="brand-mark" src="/icon.png" alt="" width={44} height={44} />
+          <div>
+            <h2>Operator account</h2>
+            <p>The single sign-in for this vault.</p>
+          </div>
+        </div>
+        <dl className="account-stats" aria-label="Sign-in methods">
+          <div>
+            {/* a password always exists on this account: the one thing that
+                cannot be switched off, so there is no status flag for it */}
+            <dt>Password</dt>
+            <dd>Active</dd>
+          </div>
+          <div>
+            <dt>Two-factor</dt>
+            <dd>{status.totp_required ? "Enabled" : "Off"}</dd>
+          </div>
+          <div>
+            <dt>Recovery codes</dt>
+            <dd>{status.recovery_available ? "Live" : "None"}</dd>
+          </div>
+          <div>
+            <dt>Passkeys</dt>
+            <dd>{passkeySummary(status)}</dd>
+          </div>
+        </dl>
+      </section>
+      <div className="settings-layout">
+        <nav className="settings-tabs" aria-label="Settings section">
+          {TABS.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              aria-current={tab === id ? "page" : undefined}
+              onClick={() => setTab(id)}
+            >
+              <Icon size={15} />
+              {label}
+            </button>
+          ))}
+        </nav>
+        <div className="settings-content">
+          {tab === "account" ? (
+            <Account
+              status={status}
+              onSignOut={onSignOut}
+              onStatusChanged={onStatusChanged}
+            />
+          ) : null}
+          {tab === "tokens" ? <Tokens totpRequired={status.totp_required} /> : null}
+          {tab === "maintenance" ? (
+            <Maintenance totpRequired={status.totp_required} />
+          ) : null}
+        </div>
       </div>
-      {tab === "account" ? (
-        <Account
-          status={status}
-          onSignOut={onSignOut}
-          onStatusChanged={onStatusChanged}
-        />
-      ) : null}
-      {tab === "tokens" ? <Tokens totpRequired={status.totp_required} /> : null}
-      {tab === "maintenance" ? (
-        <Maintenance totpRequired={status.totp_required} />
-      ) : null}
     </>
   );
 }

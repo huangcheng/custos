@@ -55,8 +55,8 @@ Operator report: 「buttons and inputs are fat, tall, ugly」 → 「you can use
   outline jump). Checkbox 16px.
 - Forms lay out in `.form-grid` columns (2–3, collapsing to one at 680px);
   every field reserves its hint line so inputs align. Actions right-align.
-- Section switcher is a segmented control: 32px items in a 10px-radius
-  `--secondary` track; the current item is ink with accent text.
+- The section switcher is the **Settings rail** (below): a segmented control
+  was tried and retired with it — no second switcher idiom in the console.
 - Nav items are 36px in a 10px radius; the pager's controls are 28px.
 - Transitions 150–160ms on the standard ease; honours reduced motion.
 
@@ -107,8 +107,16 @@ tile with a mono letter is retired.
   outranks every card on the page.
 - **Empty state**: mark, title, one line of copy, and the action that
   resolves it. A loading inventory says so instead of showing an empty state.
-- **Badges** mono 10.5px in a 6px radius; audit results use status dots
-  (`ok` / `fail`), never colour alone.
+- **Search** (Items): Janus's search control — the icon inside a 36px input,
+  up to 420px, above the card. It filters the already-loaded inventory
+  client-side over item names, field names and notes; a no-match state offers
+  **Clear search**, and the pager's caption adds "filtered from N items".
+  Search resets to page 1.
+- **Settings** follows the sibling account page (Janus): a summary card (the
+  brand mark, the operator role — never a hard-coded username — and a `dl` of
+  the sign-in methods), then a section rail with icons left of its cards from
+  1024px; the current section carries a tinted accent fill rather than a
+  second primary button. Below 1024px the rail is one row of equal cells.
 - **Audit detail** expands behind a keyboard-reachable row toggle into
   `key=value` rows.
 - **Stats** sit in a labelled grid (`dl.stats`), counts in tabular numerals.

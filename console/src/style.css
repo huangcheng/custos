@@ -427,37 +427,99 @@ button.danger { color: var(--danger); border-color: #e6c3c0; background: var(--d
   button.danger:hover:not(:disabled) { border-color: color-mix(in oklch, var(--danger) 35%, var(--line)); }
 }
 
-/* segmented control: the ink track with the accent marking the current section */
-.segment {
-  display: inline-flex;
-  align-self: flex-start;
-  gap: 3px;
-  padding: 3px;
-  border-radius: 10px;
-  background: var(--secondary);
-}
-.segment button {
-  height: var(--control-sm);
-  padding: 0 12px;
+/* the section switcher is the settings rail (below): the segmented control
+   was retired with it — no dead component CSS */
+
+/* ---------- forms ---------- */
+
+/* the list toolbar: a search field that filters the already-loaded inventory
+   (Janus's search control — icon inside a 36px input) */
+.search-field { position: relative; display: block; max-width: 420px; }
+.search-field > svg { position: absolute; left: 11px; top: 50%; translate: 0 -50%; color: var(--text-dim); pointer-events: none; }
+.search-field > input { width: 100%; padding-left: 33px; padding-right: 32px; appearance: none; -webkit-appearance: none; }
+/* the clear control is ours, in the family's shape, not the browser's */
+.search-field > input::-webkit-search-cancel-button { -webkit-appearance: none; }
+.search-clear {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  translate: 0 -50%;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: grid;
+  place-items: center;
   border: 0;
-  border-radius: 7px;
+  border-radius: 5px;
   background: transparent;
   color: var(--text-dim);
-  font-size: 12.5px;
-  font-weight: 570;
   box-shadow: none;
 }
 @media (hover: hover) {
-  .segment button:hover:not(:disabled) { background: color-mix(in oklch, var(--surface) 70%, transparent); color: var(--text); }
-}
-.segment button[aria-pressed="true"] {
-  background: var(--ink);
-  color: var(--accent);
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgba(16, 21, 26, 0.12);
+  .search-clear:hover { background: var(--secondary); color: var(--text); }
 }
 
-/* ---------- forms ---------- */
+/* Settings: the sibling account page (Janus) — a summary card, then a section
+   rail on the left and its cards. Desktop rail is vertical; below 1024px it is
+   a row of equal cells so nothing squeezes */
+.account-summary { display: flex; flex-wrap: wrap; gap: 18px 28px; align-items: center; justify-content: space-between; padding: 20px; }
+.account-summary-brand { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.account-summary-brand h2 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -0.02em; }
+.account-summary-brand p { margin: 4px 0 0; font-size: 12.5px; color: var(--text-dim); }
+.account-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 32px; margin: 0; }
+.account-stats dt { font: 500 10px/1.2 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-dim); }
+.account-stats dd { margin: 6px 0 0; font-size: 13.5px; font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.settings-layout { display: grid; gap: var(--gap); }
+.settings-tabs {
+  display: grid;
+  /* one cell per section, however many there are: no duplicated count */
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 3px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+}
+.settings-tabs button {
+  /* height, not just min-height, must grow when a section name wraps */
+  height: auto;
+  min-height: 36px;
+  min-width: 0;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: none;
+  /* a long section name wraps inside its cell instead of painting over the
+     next one (the base button rule is nowrap) */
+  white-space: normal;
+  line-height: 1.3;
+  text-align: left;
+}
+/* the current section: a tint of the accent, not a second primary button */
+.settings-tabs button[aria-current="page"] { background: color-mix(in oklch, var(--accent) 30%, transparent); color: var(--accent-text); font-weight: 600; }
+@media (hover: hover) {
+  .settings-tabs button:hover:not([aria-current="page"]) { background: var(--secondary); color: var(--text); }
+}
+.settings-content { min-width: 0; display: flex; flex-direction: column; gap: var(--gap); }
+
+@media (min-width: 1024px) {
+  .settings-layout { grid-template-columns: 12rem minmax(0, 1fr); align-items: start; gap: 20px; }
+  .settings-tabs { display: flex; flex-direction: column; gap: 2px; }
+  .account-stats { grid-template-columns: repeat(4, auto); gap: 32px; }
+  .account-summary { flex-wrap: nowrap; }
+}
+
+@media (max-width: 680px) {
+  .settings-tabs button { padding: 6px 9px; font-size: 12px; gap: 6px; }
+}
 
 label {
   display: flex;
@@ -468,6 +530,7 @@ label {
   font-weight: 600;
   color: var(--text-label);
 }
+
 label > span:first-child, label > .label-text { line-height: var(--label-h); }
 .hint { font-size: 12px; font-weight: 400; line-height: 1.45; color: var(--text-dim); }
 .hint:empty { display: none; }
