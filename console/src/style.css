@@ -30,6 +30,15 @@
   --secondary: #e6eaed;
   --radius: 18px;
   --radius-sm: 12px;
+  /* the control scale, taken verbatim from Janus (shadcn defaults): one
+     height for every button, input and select (the sign-in form included);
+     one step down for ghost/segment controls, two for the pager; 8px button
+     and 6px input corners */
+  --control: 36px;
+  --control-sm: 32px;
+  --control-xs: 28px;
+  --control-radius: 8px;
+  --input-radius: 6px;
   --gap: 16px;
   --label-h: 16px;
   --label-gap: 7px;
@@ -167,18 +176,14 @@ input:where(:not([type="checkbox"]):not([type="radio"])):focus-visible, select:f
 }
 
 .brand-mark {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  border-radius: 12px;
-  background: var(--accent);
-  color: var(--accent-ink);
-  font: 650 15px/1 var(--mono);
+  display: block;
+  border-radius: 14px;
   box-shadow:
-    inset 0 0 0 1px color-mix(in oklch, var(--accent-ink) 8%, transparent),
-    0 8px 24px color-mix(in oklch, var(--accent) 10%, transparent);
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    var(--shadow-sm);
 }
 
 .brand-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -195,9 +200,9 @@ input:where(:not([type="checkbox"]):not([type="radio"])):focus-visible, select:f
 .nav a {
   display: flex;
   align-items: center;
-  gap: 11px;
-  min-height: 42px;
-  padding: 0 12px;
+  gap: 10px;
+  min-height: var(--control);
+  padding: 0 10px;
   border-radius: 10px;
   text-decoration: none;
   color: var(--text-on-ink-dim);
@@ -221,10 +226,10 @@ input:where(:not([type="checkbox"]):not([type="radio"])):focus-visible, select:f
 
 .nav-signout {
   width: 100%;
-  height: 42px;
+  height: var(--control);
   justify-content: flex-start;
-  gap: 11px;
-  padding: 0 12px;
+  gap: 10px;
+  padding: 0 10px;
   border: 0;
   background: transparent;
   color: var(--text-on-ink-dim);
@@ -356,28 +361,28 @@ input:where(:not([type="checkbox"]):not([type="radio"])):focus-visible, select:f
 
 button, .btn {
   appearance: none;
-  font: 600 13px/1.2 var(--sans);
-  height: 42px;
-  padding: 0 17px;
-  border-radius: 10px;
+  font: 500 13.5px/1.2 var(--sans);
+  height: var(--control);
+  padding: 0 14px;
+  border-radius: var(--control-radius);
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--text);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 7px;
   white-space: nowrap;
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   box-shadow: var(--shadow-xs);
   transition:
-    background 180ms var(--ease),
-    color 180ms var(--ease),
-    border-color 180ms var(--ease),
-    box-shadow 180ms var(--ease),
-    transform 180ms var(--ease-out);
+    background 150ms var(--ease),
+    color 150ms var(--ease),
+    border-color 150ms var(--ease),
+    box-shadow 150ms var(--ease),
+    transform 160ms var(--ease-out);
 }
 
 button:active:not(:disabled) { transform: scale(0.98); }
@@ -385,31 +390,28 @@ button:active:not(:disabled) { transform: scale(0.98); }
 @media (hover: hover) {
   button:hover:not(:disabled) { border-color: #b9c3ca; }
 }
-button:disabled { opacity: 0.45; cursor: not-allowed; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
 
+/* the primary action is flat and sure: the accent fill with a hairline inset
+   — no lift and no glow on hover (a button that moves under the pointer
+   reads as heavier than it is) */
 button.primary {
   background: var(--accent);
   color: var(--accent-ink);
   border-color: color-mix(in oklch, var(--accent-ink) 10%, transparent);
-  box-shadow:
-    inset 0 -1px 0 color-mix(in oklch, var(--accent-ink) 16%, transparent),
-    0 5px 16px color-mix(in oklch, var(--accent) 28%, transparent);
+  box-shadow: inset 0 -1px 0 color-mix(in oklch, var(--accent-ink) 14%, transparent);
 }
 @media (hover: hover) {
   button.primary:hover:not(:disabled) {
     background: var(--accent-strong);
     border-color: color-mix(in oklch, var(--accent-ink) 10%, transparent);
-    transform: translateY(-1px);
-    box-shadow:
-      inset 0 -1px 0 color-mix(in oklch, var(--accent-ink) 16%, transparent),
-      0 8px 22px color-mix(in oklch, var(--accent) 36%, transparent);
   }
 }
 button.primary:active:not(:disabled) { transform: scale(0.98); }
 
 button.ghost {
-  height: 36px;
-  padding: 0 11px;
+  height: var(--control-sm);
+  padding: 0 10px;
   font-size: 12.5px;
   background: transparent;
   border-color: transparent;
@@ -430,15 +432,15 @@ button.danger { color: var(--danger); border-color: #e6c3c0; background: var(--d
   display: inline-flex;
   align-self: flex-start;
   gap: 3px;
-  padding: 4px;
-  border-radius: 11px;
+  padding: 3px;
+  border-radius: 10px;
   background: var(--secondary);
 }
 .segment button {
-  height: 34px;
-  padding: 0 14px;
+  height: var(--control-sm);
+  padding: 0 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 7px;
   background: transparent;
   color: var(--text-dim);
   font-size: 12.5px;
@@ -472,14 +474,14 @@ label > span:first-child, label > .label-text { line-height: var(--label-h); }
 
 input:where(:not([type="checkbox"]):not([type="radio"])), select, textarea {
   font: 400 13.5px/1.4 var(--sans);
-  height: 44px;
-  padding: 0 13px;
+  height: var(--control);
+  padding: 0 12px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--input-radius);
   background: var(--surface);
   color: var(--text);
   box-shadow: inset 0 1px 2px color-mix(in oklch, var(--text) 3%, transparent);
-  transition: border-color 180ms var(--ease), box-shadow 180ms var(--ease);
+  transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease);
 }
 input::placeholder, textarea::placeholder { color: color-mix(in oklch, var(--text-dim) 75%, transparent); }
 @media (hover: hover) {
@@ -489,8 +491,8 @@ input::placeholder, textarea::placeholder { color: color-mix(in oklch, var(--tex
 }
 textarea {
   height: auto;
-  min-height: 84px;
-  padding: 11px 13px;
+  min-height: 72px;
+  padding: 9px 11px;
   resize: vertical;
   font-family: var(--mono);
   font-size: 12px;
@@ -498,12 +500,12 @@ textarea {
 }
 select { font-size: 12.5px; }
 
-input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent-ink); flex-shrink: 0; }
+input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent-ink); flex-shrink: 0; }
 .check {
   flex-direction: row;
   align-items: center;
-  gap: 10px;
-  min-height: 44px;
+  gap: 9px;
+  min-height: var(--control);
   font-size: 13px;
   font-weight: 500;
   color: var(--text);
@@ -590,7 +592,7 @@ th {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-dim);
-  padding: 12px 16px;
+  padding: 10px 16px;
   background: var(--surface-sunk);
   border-bottom: 1px solid var(--line);
   white-space: nowrap;
@@ -600,7 +602,7 @@ th {
    no-op) */
 .card.flush th { position: sticky; top: 0; z-index: 1; }
 
-td { padding: 15px 16px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+td { padding: 8px 16px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
 tbody td { transition: background 160ms var(--ease); }
 @media (hover: hover) {
   tbody tr:hover td { background: color-mix(in oklch, var(--accent) 7%, transparent); }
@@ -654,16 +656,18 @@ th.actions-cell, td.actions-cell { text-align: right; }
 .pagination .spacer { flex: 1 1 0; }
 .pagination-caption { font-variant-numeric: tabular-nums; }
 .pagination-caption strong { color: var(--text); font-weight: 600; }
-.page-size select {
-  height: 32px;
-  padding: 0 8px;
+select.page-size {
+  height: var(--control-xs);
+  padding: 0 6px;
   font-size: 12px;
-  border-radius: 8px;
+  border-radius: var(--input-radius);
   background-color: var(--surface);
   color: var(--text);
 }
 .page-buttons { display: inline-flex; align-items: center; gap: 2px; }
-.page-btn { min-width: 32px; height: 32px; padding: 0 8px; border-radius: 8px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+/* scoped under .pagination: the buttons are also button.ghost (32px) and that
+   rule would otherwise win the cascade over a bare .page-btn */
+.pagination .page-btn { min-width: var(--control-xs); height: var(--control-xs); padding: 0 6px; border-radius: 6px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .page-btn[aria-current="page"] {
   background: var(--ink);
   color: var(--accent);
@@ -1061,7 +1065,6 @@ tr.clickable { cursor: pointer; }
   background-size: 48px 48px;
 }
 .auth-brand .brand { padding: 0; }
-.auth-brand .brand-mark { width: 44px; height: 44px; border-radius: 12px; }
 .auth-brand .brand-name { font-size: 21px; }
 .auth-brand .brand-sub { display: none; }
 
@@ -1120,8 +1123,8 @@ tr.clickable { cursor: pointer; }
   text-wrap: balance;
 }
 .auth-lede { margin: 0 0 12px; font-size: 13.5px; line-height: 1.6; color: var(--text-dim); }
-.auth-form input:not([type="checkbox"]) { height: 48px; }
-.auth-form .primary { width: 100%; height: 48px; }
+/* the sign-in form shares the base control scale; only the width is its own */
+.auth-form .primary { width: 100%; }
 /* alternative sign-in routes sit centred under the primary action, as text */
 .auth-secondary { justify-content: center; }
 .auth-secondary .ghost { padding: 0 10px; font-weight: 550; }
@@ -1143,7 +1146,7 @@ tr.clickable { cursor: pointer; }
   font-size: 12px;
 }
 .auth-divider::before, .auth-divider::after { content: ""; flex: 1 1 0; height: 1px; background: var(--line); }
-.auth-passkey button { width: 100%; height: 48px; font-size: 14px; }
+.auth-passkey button { width: 100%; font-size: 13.5px; }
 /* why the submit is disabled: the human-verification check is still running */
 .auth-waiting { margin: 10px 0 0; text-align: center; font-size: 12px; color: var(--text-dim); }
 
@@ -1227,7 +1230,6 @@ tr.clickable { cursor: pointer; }
   /* let the NAV scroll, not the whole bar */
   .nav { flex: 1 1 auto; min-width: 0; flex-direction: row; justify-content: center; overflow-x: auto; scrollbar-width: none; }
   .nav::-webkit-scrollbar { display: none; }
-  .nav a { min-height: 40px; padding: 0 12px; }
   .nav a svg { display: none; }
   .sidebar-foot { margin: 0 0 0 auto; flex: 0 0 auto; }
   .nav-signout { width: auto; padding: 0 12px; }

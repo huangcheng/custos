@@ -232,9 +232,7 @@ export function App() {
       </a>
       <aside className="sidebar">
         <div className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            C
-          </span>
+          <img className="brand-mark" src="/icon.png" alt="" width={44} height={44} />
           <span className="brand-text">
             <span className="brand-name">Custos</span>
             <span className="brand-sub">Credential vault</span>

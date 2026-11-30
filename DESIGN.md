@@ -36,21 +36,39 @@ micro-labels. Page titles fluid `clamp(30px, 3vw, 42px)` at line-height
 uppercase 0.13em behind a 22px rule. Tabular numerals for counts;
 identifiers truncate with `title`.
 
-## Controls (ported from the siblings)
+## Controls (Janus's scale, adopted verbatim 2026-11-30)
 
-- Buttons **42px** tall, 0 17px padding, radius 10, weight 600, 13px,
-  inline-flex with 8px gap.
-- Primary carries an inset bottom hairline and a soft accent glow; hover
-  lifts 1px and deepens the glow; **press scales to 0.98**; disabled 0.45.
-- Ghost is 36px / 12.5px with no border; destructive is an outline that
+Operator report: 「buttons and inputs are fat, tall, ugly」 → 「you can use
+100% janus's styles, layouts」. The tokens: `--control` 36px, `--control-sm`
+32px, `--control-xs` 28px, button radius 8, input radius 6.
+
+- Buttons **36px** tall, 0 14px padding, radius 8, weight 500, 13.5px,
+  inline-flex with 7px gap — the same height on the sign-in form (no
+  taller "auth" tier).
+- Primary is flat: the accent fill with an inset bottom hairline; hover
+  deepens the fill and **never lifts or glows** (a button that moves under
+  the pointer reads heavier than it is); **press scales to 0.98**; disabled
+  0.5.
+- Ghost is 32px / 12.5px with no border; destructive is an outline that
   tints on hover. Hover states apply on pointer devices only.
-- Inputs 44px, radius 10, focus ring is a 3px halo (no outline jump); the
-  sign-in card uses 48px inputs and a full-width 48px primary.
+- Inputs 36px, radius 6, 0 12px padding; focus ring is a 3px halo (no
+  outline jump). Checkbox 16px.
 - Forms lay out in `.form-grid` columns (2–3, collapsing to one at 680px);
   every field reserves its hint line so inputs align. Actions right-align.
-- Section switcher is a segmented control: 34px items in an 11px-radius
+- Section switcher is a segmented control: 32px items in a 10px-radius
   `--secondary` track; the current item is ink with accent text.
-- Transitions 160–180ms on the standard ease; honours reduced motion.
+- Nav items are 36px in a 10px radius; the pager's controls are 28px.
+- Transitions 150–160ms on the standard ease; honours reduced motion.
+
+## Brand mark
+
+A generated icon (Seedream via the company gateway, 2026-11-30): two
+chartreuse brackets cradling a dot on the ink tile — "the keeper holds the
+key" — flattened to the two family colours and shipped as
+`console/public/icon.png` (512), `favicon-64.png` and
+`apple-touch-icon.png`. It sits 44px in a 14px radius with a hairline ring
+beside the wordmark (Janus's brand slot) and is the favicon. The accent
+tile with a mono letter is retired.
 
 ## Layout
 
@@ -61,8 +79,8 @@ identifiers truncate with `title`.
 - Grid tracks are `minmax(0, 1fr)`; wide tables scroll **inside** the card.
 - Cards radius 18, hairline border, one soft shadow; grouping inside a card
   or drawer is a sunk **panel** (radius 12), never a nested card.
-- Table rhythm 12/18 head, 15/18 rows, accent-tinted hover on pointer
-  devices only. A flush inventory card is a column: only the rows region
+- Table rhythm 10/18 head, 8/18 rows (Janus's cell padding), accent-tinted
+  hover on pointer devices only. A flush inventory card is a column: only the rows region
   (`.table-scroll`) scrolls, the header row pins to it and the pager is the
   card's fixed foot — a long inventory never carries the header or the pager
   away. On a desktop list page (Items, Keys, Audit; >900px) the page fits the
@@ -73,7 +91,7 @@ identifiers truncate with `title`.
   caption — never a "Load more" cursor. At 680px and below, inventory rows
   become labelled cards (`data-label` on every cell) and only the current page
   button stays between the arrows.
-- Sidebar 248px: filled accent mark, line icons in the nav, the sign-out
+- Sidebar 248px: the generated icon as the brand mark, line icons in the nav, the sign-out
   styled as a nav item. At 900px it becomes a top bar that sizes to its
   content; at 680px the nav takes its own full-width row.
 - 4-based spacing (8/12/16/24/32).

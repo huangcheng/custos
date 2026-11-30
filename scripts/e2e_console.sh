@@ -303,6 +303,26 @@ ok(
       /recovery code|passkey/i.test(b.textContent))),
   "no recovery/passkey shortcuts on a bare password account",
 );
+// the sign-in form shares the 36px control scale (no taller "auth" tier) and
+// its brand panel carries the generated icon
+const authScale = await page.evaluate(() => {
+  const mark = document.querySelector("img.brand-mark");
+  // visible text inputs only: a hidden input has no height to assert
+  const visible = (el) => el.getBoundingClientRect().height > 0;
+  return {
+    inputs: [...document.querySelectorAll("form input:not([type=checkbox])")]
+      .filter(visible)
+      .map((el) => Math.round(el.getBoundingClientRect().height)),
+    submit: Math.round(document.querySelector("form button[type=submit]")?.getBoundingClientRect().height ?? 0),
+    mark: mark ? { loaded: mark.complete && mark.naturalWidth === 512, w: Math.round(mark.getBoundingClientRect().width) } : null,
+  };
+});
+await until(() => page.evaluate(() => { const m = document.querySelector("img.brand-mark"); return !!m && m.complete && m.naturalWidth > 0; }), "the sign-in brand icon");
+ok(
+  authScale.inputs.length === 2 && authScale.inputs.every((x) => x === 36) && authScale.submit === 36,
+  `the sign-in form uses the 36px control scale (${JSON.stringify(authScale)})`,
+);
+ok(!!authScale.mark && authScale.mark.loaded, `the sign-in brand panel shows the generated icon (${JSON.stringify(authScale.mark)})`);
 
 await page.evaluate(async ({ pw }) => {
   const set = (el, v) => {
@@ -1332,10 +1352,12 @@ ok(
 );
 // step 11 overwrites this unconfirmed enrolment with its own /totp/setup
 
-// 10c. design invariants (DESIGN.md, sibling parity): the accent comes from
-// the token and marks the primary action + current nav; controls are the
-// sibling 42px; headers are mono 10px uppercase micro-labels.
-const designProbe = () => page.evaluate(() => {
+// 10c. design invariants (DESIGN.md, sibling parity — Janus's control scale,
+// adopted verbatim 2026-11-30): the accent comes from the token and marks the
+// primary action + current nav; controls are 36px (inputs too); headers are
+// mono 10px uppercase micro-labels; the brand mark is the generated icon, also
+// the favicon.
+const designProbe = () => page.evaluate(async () => {
   const cs = (el) => getComputedStyle(el);
   const probe = document.createElement("div");
   probe.style.backgroundColor =
@@ -1347,7 +1369,7 @@ const designProbe = () => page.evaluate(() => {
   const nav = document.querySelector('.nav a[aria-current="page"]');
   const th = document.querySelector("table th");
   const thStyle = th ? cs(th) : null;
-  // every non-ghost control carries the sibling 42px height
+  // every non-ghost control carries the 36px height
   const controlHeights = [...document.querySelectorAll("button")]
     .filter((b) => !b.classList.contains("ghost"))
     .map((b) => Math.round(b.getBoundingClientRect().height));
@@ -1360,6 +1382,16 @@ const designProbe = () => page.evaluate(() => {
       const r = el.getBoundingClientRect();
       return r.width > 0 && r.height > 0;
     });
+  const mark = document.querySelector("img.brand-mark");
+  // a network-level rejection must not abort the probe: report it instead
+  let iconType = null;
+  let faviconType = null;
+  try {
+    iconType = (await fetch("/icon.png", { method: "HEAD" })).headers.get("content-type");
+    faviconType = (await fetch("/favicon-64.png", { method: "HEAD" })).headers.get("content-type");
+  } catch (err) {
+    iconType = `fetch failed: ${String(err && err.message ? err.message : err)}`;
+  }
   return {
     accent,
     primaryBg: primary ? cs(primary).backgroundColor : null,
@@ -1371,11 +1403,22 @@ const designProbe = () => page.evaluate(() => {
     thTracking: thStyle ? thStyle.letterSpacing : null,
     cardRadii,
     inputHeight: textInput ? Math.round(textInput.getBoundingClientRect().height) : null,
+    // the brand: the generated icon in the brand slot, loaded at its authored
+    // size, declared as the favicon and served as a PNG
+    mark: mark ? { src: mark.getAttribute("src"), loaded: mark.complete && mark.naturalWidth === 512, w: Math.round(mark.getBoundingClientRect().width) } : null,
+    favicon: !!document.querySelector('link[rel="icon"][href="/favicon-64.png"]'),
+    iconType,
+    faviconType,
   };
 });
+// pinned: the brand slot is 44px only above the 900px top-bar breakpoint
+await page.cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+try {
 for (const route of ["/items", "/keys", "/audit"]) {
   await page.goto(`${BASE}${route}`);
   await until(() => page.evaluate(() => !!document.querySelector("table th")), `the ${route} table`);
+  // the icon loads asynchronously: measure it once it has decoded
+  await until(() => page.evaluate(() => { const m = document.querySelector("img.brand-mark"); return !!m && m.complete && m.naturalWidth > 0; }), `the ${route} brand icon`);
   const d = await designProbe();
   // the family palette itself, not just the relationships between elements
   ok(
@@ -1387,8 +1430,8 @@ for (const route of ["/items", "/keys", "/audit"]) {
     `${route}: the primary action uses the accent token (${d.primaryBg} vs ${d.accent})`,
   );
   ok(
-    d.controlHeights.length > 0 && d.controlHeights.every((h) => h === 42),
-    `${route}: non-ghost controls are 42px (got ${JSON.stringify(d.controlHeights)})`,
+    d.controlHeights.length > 0 && d.controlHeights.every((h) => h === 36),
+    `${route}: non-ghost controls are 36px, the Janus scale (got ${JSON.stringify(d.controlHeights)})`,
   );
   ok(d.navBg === d.accent, `${route}: the current nav item carries the accent (${d.navBg})`);
   ok(
@@ -1402,9 +1445,16 @@ for (const route of ["/items", "/keys", "/audit"]) {
     `${route}: cards use the sibling 18px radius (got ${JSON.stringify(d.cardRadii)})`,
   );
   ok(
-    route !== "/audit" || d.inputHeight === 44,
-    `${route}: visible inputs are the sibling 44px (got ${d.inputHeight})`,
+    route !== "/audit" || d.inputHeight === 36,
+    `${route}: visible inputs are 36px, the Janus scale (got ${d.inputHeight})`,
   );
+  ok(
+    !!d.mark && d.mark.src === "/icon.png" && d.mark.loaded && d.mark.w === 44 && d.favicon && /^image\/png/.test(d.iconType || "") && /^image\/png/.test(d.faviconType || ""),
+    `${route}: the generated icon is the brand mark (44px, loaded from ${d.mark?.src}), the favicon, and both served as PNG (${d.iconType}; ${d.faviconType})`,
+  );
+}
+} finally {
+  await page.cdp("Emulation.clearDeviceMetricsOverride", {});
 }
 
 // 10d. layout craft (sibling parity): one header rhythm with the action level
@@ -1483,8 +1533,8 @@ try {
         `${route}@1440: filter fields align on one row (tops ${JSON.stringify(c.fieldTops)})`,
       );
       ok(
-        c.fieldHeights.every((h) => h === 44),
-        `${route}: filter fields keep the sibling 44px (${JSON.stringify(c.fieldHeights)})`,
+        c.fieldHeights.every((h) => h === 36),
+        `${route}: filter fields keep the 36px control scale (${JSON.stringify(c.fieldHeights)})`,
       );
     }
   }
@@ -1515,6 +1565,8 @@ try {
     return {
       caption,
       sizeSelect: !!document.querySelector('.pagination select[aria-label="Rows per page"]'),
+      // the rows-per-page select shares the pager's 28px scale, not the 36px form scale
+      sizeSelectHeight: Math.round(document.querySelector(".pagination select.page-size")?.getBoundingClientRect().height ?? 0),
       pagerButtons: [...document.querySelectorAll(".pagination .page-btn")].every((b) => b.classList.contains("ghost")),
       thSticky: th ? cs(th).position : null,
       // a list page fits the viewport: the document has nothing to scroll and
@@ -1531,6 +1583,7 @@ try {
   });
   ok(/\d+ rows?/.test(pager.caption || ""), `the items list ends with a row count (${pager.caption})`);
   ok(pager.sizeSelect, "the pager offers a rows-per-page choice");
+  ok(pager.sizeSelectHeight === 28, `the rows-per-page select shares the pager's 28px scale (${pager.sizeSelectHeight})`);
   ok(pager.pagerButtons, "pager buttons are ghost controls, never primary actions");
   ok(pager.thSticky === "sticky" && !pager.pageScrolls && pager.pagerIsFoot, `the items page fits the viewport with the pager as the card's foot (th ${pager.thSticky}, page scrolls ${pager.pageScrolls}, foot ${pager.pagerIsFoot})`);
   ok(pager.rowsFocusable, "the rows region is keyboard-focusable (it is the only scroller)");
@@ -1576,8 +1629,11 @@ try {
       rows: document.querySelectorAll(".card.flush tbody tr").length,
       pageSize: Number(document.querySelector(".pagination select")?.value),
       total: Number((document.querySelector(".pagination-caption")?.textContent || "").match(/(\d+) rows?/)?.[1]),
+      // page buttons exist only from a second page on: measure them here
+      btnHeight: Math.round(document.querySelector(".pagination .page-btn")?.getBoundingClientRect().height ?? 0),
     }));
     ok(p1.rows === p1.pageSize && p1.pageSize === 20, `page 1 holds one page size of rows (${p1.rows} of ${p1.pageSize})`);
+    ok(p1.btnHeight === 28, `the page buttons share the pager's 28px scale (${p1.btnHeight})`);
     // operator report: 「paginations shouldn't be scrolled with table content,
     // including table headers」. Measured, not read off computed styles: scroll
     // the rows to the end and prove the header's rect stays on the box top,
