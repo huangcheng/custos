@@ -5,7 +5,9 @@ import { Confirm } from "../components/Confirm";
 import { ConfirmStepUp } from "../components/ConfirmStepUp";
 import { Drawer } from "../components/Drawer";
 import { EmptyState } from "../components/EmptyState";
+import { EventTime } from "../components/EventTime";
 import { PageHeader } from "../components/PageHeader";
+import { Pagination } from "../components/Pagination";
 import { IconItems } from "../components/icons";
 import {
   emptyForm,
@@ -15,10 +17,15 @@ import {
   type FieldDraft,
   type ItemForm,
 } from "../items";
-import { MASK, stamp, truncate } from "../plain";
+import { fetchAll } from "../pagination";
+import { usePagination } from "../usePagination";
+import { MASK, truncate } from "../plain";
 import type { HistoryRow, HistorySnapshot, Item, ListRow, Page } from "../types";
 
-const PAGE = 50;
+// the whole inventory is loaded once, bounded, so the client can paginate:
+// 100 rows per request (the server's page maximum), 2000 rows at most
+const ITEMS_PAGE = 100;
+const ITEMS_CAP = 2000;
 // one copy for the create form and the rename panel (the grammar is shared)
 const NAME_HINT =
   "any display label up to 200 characters — letters, digits, spaces, punctuation (no slashes or backslashes)";
@@ -87,7 +94,9 @@ function PurgeConfirm({
 
 export function Items({ onSignOut }: { onSignOut: () => void }) {
   const [rows, setRows] = useState<ListRow[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
+  // the client paginates (sibling idiom): the whole inventory is loaded once,
+  // bounded, then sliced — numbered pages instead of a "load more" cursor
+  const [truncated, setTruncated] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   // a failed fetch is not an empty vault: the list must not offer "New item"
@@ -100,32 +109,36 @@ export function Items({ onSignOut }: { onSignOut: () => void }) {
   const [purge, setPurge] = useState<null | { name: string }>(null);
 
   const generation = useRef(0);
+  // read through a ref so `load` keeps a stable identity: App passes a fresh
+  // onSignOut closure on each render, and a dependency on it would refetch
+  // the whole inventory on every re-render
+  const signOutRef = useRef(onSignOut);
+  useEffect(() => {
+    signOutRef.current = onSignOut;
+  }, [onSignOut]);
 
-  const load = useCallback(async (next?: string | null) => {
+  const load = useCallback(async () => {
     const mine = (generation.current += 1);
     setLoading(true);
     setError("");
     try {
-      const query = new URLSearchParams({ limit: String(PAGE) });
-      if (next) query.set("cursor", next);
-      const page = await api<Page<ListRow>>("GET", `/api/admin/items?${query}`);
+      const result = await fetchAll(
+        (cursor) => {
+          const query = new URLSearchParams({ limit: String(ITEMS_PAGE) });
+          if (cursor) query.set("cursor", cursor);
+          return api<Page<ListRow>>("GET", `/api/admin/items?${query}`);
+        },
+        (row) => row.name,
+        { maxRows: ITEMS_CAP },
+      );
       if (generation.current !== mine) return; // superseded by a refresh
       setLoadFailed(false);
-      setRows((prev) => {
-        const merged = next ? [...prev, ...page.items] : page.items;
-        // de-dupe by name: a racing page must never duplicate a row
-        const seen = new Set<string>();
-        return merged.filter((row) => {
-          if (seen.has(row.name)) return false;
-          seen.add(row.name);
-          return true;
-        });
-      });
-      setCursor(page.next_cursor);
+      setRows(result.rows);
+      setTruncated(result.truncated);
     } catch (err) {
       if (generation.current !== mine) return;
       if (err instanceof ApiError && err.status === 401) {
-        onSignOut();
+        signOutRef.current();
         return;
       }
       setLoadFailed(true);
@@ -136,19 +149,20 @@ export function Items({ onSignOut }: { onSignOut: () => void }) {
   }, []);
 
   useEffect(() => {
-    void load(null);
+    void load();
   }, [load]);
 
   const purgeState = usePurge(() => {
     setPurge(null);
-    void load(null);
+    void load();
   });
+  const { setPage, pageSize, setPageSize, paged } = usePagination(rows);
 
   // loading, empty and populated are three distinct states: a list that has
   // not loaded yet must never read as an empty vault
   const list = () => {
     if (rows.length === 0) {
-      if (loading) return <EmptyState title="Loading items…" />;
+      if (loading) return <EmptyState loading title="Loading items…" />;
       // a failed fetch must never read as an empty vault under the error notice
       if (loadFailed) return <EmptyState title="Cannot load items" />;
       return (
@@ -174,7 +188,7 @@ export function Items({ onSignOut }: { onSignOut: () => void }) {
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => {
+            {paged.slice.map((row) => {
               const secrets = row.fields.filter((f) => f.secret).length;
               return (
                 <tr key={row.name}>
@@ -199,7 +213,7 @@ export function Items({ onSignOut }: { onSignOut: () => void }) {
                     {row.revision}
                   </td>
                   <td data-label="Updated">
-                    <span className="mono muted">{stamp(row.updated_at)}</span>
+                    <EventTime iso={row.updated_at} />
                   </td>
                   <td className="actions-cell" data-label="">
                     <span className="actions">
@@ -221,19 +235,15 @@ export function Items({ onSignOut }: { onSignOut: () => void }) {
             })}
           </tbody>
         </table>
-        <div className="table-foot">
-          <span>
-            {rows.length} shown
-            {cursor ? " · more available" : ""}
-          </span>
-          {cursor ? (
-            <Button
-              label={loading ? "Loading…" : "Load more"}
-              onClick={() => void load(cursor)}
-              disabled={loading}
-            />
-          ) : null}
-        </div>
+        <Pagination
+          page={paged.page}
+          pageCount={paged.pageCount}
+          total={paged.total}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          note={truncated ? `capped at ${rows.length} — the vault may hold more` : undefined}
+        />
       </>
     );
   };
@@ -256,7 +266,7 @@ export function Items({ onSignOut }: { onSignOut: () => void }) {
           onClose={() => setCreating(false)}
           onSaved={() => {
             setCreating(false);
-            void load(null);
+            void load();
           }}
         />
       ) : null}
@@ -280,12 +290,12 @@ export function Items({ onSignOut }: { onSignOut: () => void }) {
           onClose={() => setOpen(null)}
           onRenamed={(name) => {
             setOpen(name);
-            void load(null);
+            void load();
           }}
-          onChanged={() => void load(null)}
+          onChanged={() => void load()}
           onSaved={() => {
             setOpen(null);
-            void load(null);
+            void load();
           }}
         />
       ) : null}

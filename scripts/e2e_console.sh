@@ -1491,6 +1491,149 @@ try {
 } finally {
   await page.cdp("Emulation.clearDeviceMetricsOverride", {});
 }
+
+// 10e. list craft (sibling parity, 2026-11-30): a real pager instead of "load
+// more", time cells in the operator's zone with the raw UTC in the tooltip, a
+// pinned header inside a bounded card, and audit details as key=value rows.
+await page.cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+try {
+  await page.goto(`${BASE}/items`);
+  await until(() => page.evaluate(() => !!document.querySelector(".pagination")), "the items pager");
+  const pager = await page.evaluate(() => {
+    const cs = (el) => getComputedStyle(el);
+    const caption = document.querySelector(".pagination-caption")?.textContent.replace(/\s+/g, " ").trim();
+    const th = document.querySelector(".card.flush table th");
+    const time = document.querySelector(".event-time");
+    return {
+      caption,
+      sizeSelect: !!document.querySelector('.pagination select[aria-label="Rows per page"]'),
+      pagerButtons: [...document.querySelectorAll(".pagination .page-btn")].every((b) => b.classList.contains("ghost")),
+      thSticky: th ? cs(th).position : null,
+      cardBounded: cs(document.querySelector(".card.flush")).maxHeight !== "none",
+      scrollbar: cs(document.documentElement).scrollbarWidth,
+      timeLabel: time?.textContent.trim(),
+      timeTitle: time?.getAttribute("title"),
+    };
+  });
+  ok(/\d+ rows?/.test(pager.caption || ""), `the items list ends with a row count (${pager.caption})`);
+  ok(pager.sizeSelect, "the pager offers a rows-per-page choice");
+  ok(pager.pagerButtons, "pager buttons are ghost controls, never primary actions");
+  ok(pager.thSticky === "sticky" && pager.cardBounded, `the table header is pinned inside a bounded card (${pager.thSticky})`);
+  ok(pager.scrollbar === "thin", `one thin scrollbar language (${pager.scrollbar})`);
+  ok(
+    /^([0-9]{2}:[0-9]{2}:[0-9]{2}|[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2})$/.test(pager.timeLabel || ""),
+    `time cells show the operator's wall clock (${pager.timeLabel})`,
+  );
+  ok(/^\d{4}-\d{2}-\d{2}T.+\+00:00$/.test(pager.timeTitle || ""), `the raw UTC stays in the tooltip (${pager.timeTitle})`);
+  // a second page for real: 22 throwaway keys, removed afterwards. Page 2 must
+  // hold exactly total − 20 rows, whatever the inventory held before.
+  // The mint loop sits INSIDE the try: a failure halfway must still revoke
+  // whatever was already created, and revocation needs a step-up token
+  // (rev 39 keeps it on every key delete) — a cookie-only cleanup can never
+  // succeed and would leak probe keys into the later sections.
+  const minted = [];
+  try {
+    // the ids come back from the page (arguments are cloned into it), and a
+    // mid-loop failure still returns what was created so the cleanup runs
+    const mintedSoFar = await page.evaluate(async () => {
+      const token = (await (await fetch("/api/auth/status", { credentials: "same-origin" })).json()).csrf_token;
+      const ids = [];
+      try {
+        for (let i = 0; i < 22; i += 1) {
+          const res = await fetch("/api/admin/keys", {
+            method: "POST", credentials: "same-origin",
+            headers: { "content-type": "application/json", "x-csrf-token": token },
+            body: JSON.stringify({ label: `zz-page-probe-${i}` }),
+          });
+          if (res.status !== 201) throw new Error(`probe mint ${res.status}`);
+          ids.push((await res.json()).key_id);
+        }
+      } catch (err) {
+        return { ids, error: String(err && err.message ? err.message : err) };
+      }
+      return { ids, error: null };
+    });
+    minted.push(...mintedSoFar.ids);
+    if (mintedSoFar.error) throw new Error(mintedSoFar.error);
+    await page.goto(`${BASE}/keys`);
+    await until(() => page.evaluate(() => /page 1 \/ 2/.test(document.querySelector(".pagination-caption")?.textContent || "")), "two key pages");
+    const p1 = await page.evaluate(() => ({
+      rows: document.querySelectorAll(".card.flush tbody tr").length,
+      pageSize: Number(document.querySelector(".pagination select")?.value),
+      total: Number((document.querySelector(".pagination-caption")?.textContent || "").match(/(\d+) rows?/)?.[1]),
+    }));
+    ok(p1.rows === p1.pageSize && p1.pageSize === 20, `page 1 holds one page size of rows (${p1.rows} of ${p1.pageSize})`);
+    ok(
+      await page.evaluate(() => {
+        const b = [...document.querySelectorAll(".page-btn")];
+        return b.length > 0 && b.every((x) => x.classList.contains("ghost"));
+      }),
+      "pager buttons are ghost controls, never primary actions (seen on a real second page)",
+    );
+    await page.evaluate(() => [...document.querySelectorAll(".page-btn")].find((b) => b.textContent.trim() === "2")?.click());
+    await until(() => page.evaluate(() => /page 2 \/ 2/.test(document.querySelector(".pagination-caption")?.textContent || "")), "page 2");
+    const p2 = await page.evaluate(() => ({
+      rows: document.querySelectorAll(".card.flush tbody tr").length,
+      current: document.querySelector('.page-btn[aria-current="page"]')?.textContent.trim(),
+    }));
+    ok(p2.rows === p1.total - 20 && p2.current === "2", `page 2 holds the remaining rows (${JSON.stringify(p2)} of ${p1.total})`);
+    await page.evaluate(() => {
+      const select = document.querySelector(".pagination select");
+      const set = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, "value").set;
+      set.call(select, "50");
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await until(() => page.evaluate(() => !document.querySelector(".page-btn")), "one page at 50 rows");
+    ok(true, "a larger page size collapses the pager to one page");
+  } finally {
+    // step-up tokens are single-use: one mint per delete
+    const cleaned = await page.evaluate(async ({ ids, pw }) => {
+      const { csrf_token: csrf } = await (await fetch("/api/auth/status", { credentials: "same-origin" })).json();
+      const codes = [];
+      for (const id of ids) {
+        const step = await fetch("/api/auth/step-up", {
+          method: "POST", credentials: "same-origin",
+          headers: { "content-type": "application/json", "x-csrf-token": csrf },
+          body: JSON.stringify({ password: pw }),
+        });
+        if (step.status !== 200) { codes.push(`step-up ${step.status}`); break; }
+        const { step_up_token: su } = await step.json();
+        codes.push((await fetch(`/api/admin/keys/${id}`, {
+          method: "DELETE", credentials: "same-origin",
+          headers: { "x-csrf-token": csrf, "x-step-up-token": su },
+        })).status);
+      }
+      return codes;
+    }, { ids: minted, pw: PW });
+    ok(
+      minted.length === 22 && Array.isArray(cleaned) && cleaned.length === minted.length && cleaned.every((c) => c === 200 || c === 204),
+      `the ${minted.length} probe keys were revoked with a step-up (${JSON.stringify(cleaned)})`,
+    );
+  }
+  // audit details read as key=value rows, not a JSON blob
+  await page.goto(`${BASE}/audit`);
+  await until(() => page.evaluate(() => !!document.querySelector(".row-toggle")), "the audit rows");
+  // newest first (rev 49): the top row's instant is not older than the next
+  // row's — action-agnostic, so a trailing key.list cannot flip the verdict
+  const order = await page.evaluate(() => {
+    const times = [...document.querySelectorAll("tbody tr .event-time")].slice(0, 3).map((el) => el.getAttribute("title") || "");
+    return { times, descending: times.length === 3 && times[0] >= times[1] && times[1] >= times[2] };
+  });
+  ok(order.descending, `the audit trail lists the newest event first (${order.times[0]} ≥ ${order.times[1]})`);
+  // key.mint / key.revoke / key.list rows all record a key_id or count
+  await page.evaluate(() => {
+    const row = [...document.querySelectorAll("tbody tr")].find((r) => /key\.(revoke|mint|list)/.test(r.textContent));
+    row?.querySelector(".row-toggle")?.click();
+  });
+  await until(() => page.evaluate(() => !!document.querySelector(".detail-kv")), "the audit detail");
+  const kv = await page.evaluate(() => ({
+    pairs: document.querySelectorAll(".detail-kv dt").length,
+    pre: !!document.querySelector(".card.flush pre"),
+  }));
+  ok(kv.pairs >= 1 && !kv.pre, `audit details are key=value rows (${kv.pairs} pairs, no <pre>)`);
+} finally {
+  await page.cdp("Emulation.clearDeviceMetricsOverride", {});
+}
 // phone width: the top bar must size to its content (an implicit grid row
 // once stretched it to the leftover viewport height on short pages) and the
 // page must not scroll sideways

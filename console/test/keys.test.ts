@@ -86,11 +86,11 @@ test("tokenExpiryBody requires an expiry", () => {
   assert.throws(() => tokenExpiryBody({ label: "x", allowSensitive: false, expiresAt: "" }), KeyFormError);
 });
 
-test("auditQuery only includes non-empty filters", () => {
+test("auditQuery only includes non-empty filters and always asks for newest first", () => {
   assert.equal(
     auditQuery({ actor: "abc", action: "", item: "  ", from: "", to: "", limit: 50 }),
-    "actor=abc&limit=50",
+    "actor=abc&limit=50&order=desc",
   );
   const withCursor = auditQuery({ action: "key.mint", limit: 100, cursor: "c1" });
-  assert.equal(withCursor, "action=key.mint&limit=100&cursor=c1");
+  assert.equal(withCursor, "action=key.mint&limit=100&order=desc&cursor=c1");
 });

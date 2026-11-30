@@ -6,6 +6,7 @@ import { ConfirmStepUp } from "../components/ConfirmStepUp";
 import { Drawer } from "../components/Drawer";
 import { EmptyState } from "../components/EmptyState";
 import { PageHeader } from "../components/PageHeader";
+import { Pagination } from "../components/Pagination";
 import { IconKeys } from "../components/icons";
 import {
   KeyFormError,
@@ -15,6 +16,7 @@ import {
   revealBlocker,
   type KeyForm,
 } from "../keys";
+import { usePagination } from "../usePagination";
 import { truncate } from "../plain";
 import type { KeyRow, MintedKey } from "../types";
 
@@ -149,10 +151,14 @@ export function Keys({ onSignOut }: { onSignOut: () => void }) {
     }
   };
 
+  // the client paginates (sibling idiom): the inventory is small and loaded
+  // whole; the API lists keys oldest first, the console shows the newest first
+  const { setPage, pageSize, setPageSize, paged } = usePagination(rows.slice().reverse());
+
   // loading, empty and populated are three distinct states: an inventory
   // that has not loaded yet must never read as an empty vault
   const inventory = () => {
-    if (loading) return <EmptyState title="Loading keys…" />;
+    if (loading) return <EmptyState loading title="Loading keys…" />;
     if (loadFailed) return <EmptyState title="Cannot load keys" />;
     if (rows.length === 0) {
       return (
@@ -166,6 +172,7 @@ export function Keys({ onSignOut }: { onSignOut: () => void }) {
       );
     }
     return (
+      <>
       <table>
         <thead>
           <tr>
@@ -176,7 +183,7 @@ export function Keys({ onSignOut }: { onSignOut: () => void }) {
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => {
+          {paged.slice.map((row) => {
             const blocker = revealBlocker(row);
             return (
               <tr key={row.key_id}>
@@ -216,6 +223,15 @@ export function Keys({ onSignOut }: { onSignOut: () => void }) {
           })}
         </tbody>
       </table>
+      <Pagination
+        page={paged.page}
+        pageCount={paged.pageCount}
+        total={paged.total}
+        pageSize={pageSize}
+        onPageChange={setPage}
+        onPageSizeChange={setPageSize}
+      />
+      </>
     );
   };
 

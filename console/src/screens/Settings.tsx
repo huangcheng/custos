@@ -4,7 +4,9 @@ import { revealCredential, showCredential, useOneTime } from "../onetime";
 import { Button, Notice, TextField } from "../components/Field";
 import { ConfirmStepUp } from "../components/ConfirmStepUp";
 import { EmptyState } from "../components/EmptyState";
+import { usePagination } from "../usePagination";
 import { PageHeader } from "../components/PageHeader";
+import { Pagination } from "../components/Pagination";
 import { IconKeys } from "../components/icons";
 import {
   KeyFormError,
@@ -125,7 +127,7 @@ function Account({
   // EmptyStates like the Tokens card; rows in state are rendered by the caller
   const passkeyInventoryState = () => {
     if (passkeysStatus === "idle" || passkeysStatus === "loading") {
-      return <EmptyState title="Loading passkeys…" />;
+      return <EmptyState loading title="Loading passkeys…" />;
     }
     if (passkeys.length > 0) {
       return passkeysStatus === "failed" ? (
@@ -538,8 +540,10 @@ function Tokens({ totpRequired }: { totpRequired: boolean }) {
   };
 
   // an inventory that has not loaded yet must never read as empty
+  // newest first, like the keys inventory
+  const { setPage, pageSize, setPageSize, paged: pagedTokens } = usePagination(rows.slice().reverse());
   const emptyInventory = () => {
-    if (loading) return <EmptyState title="Loading tokens…" />;
+    if (loading) return <EmptyState loading title="Loading tokens…" />;
     if (loadFailed) return <EmptyState title="Cannot load operator tokens" />;
     return <EmptyState mark={<IconKeys size={22} />} title="No operator tokens" />;
   };
@@ -585,6 +589,7 @@ function Tokens({ totpRequired }: { totpRequired: boolean }) {
         {rows.length === 0 ? (
           emptyInventory()
         ) : (
+          <>
           <table>
             <thead>
               <tr>
@@ -596,7 +601,7 @@ function Tokens({ totpRequired }: { totpRequired: boolean }) {
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => {
+              {pagedTokens.slice.map((row) => {
                 const blocker = revealBlocker(row);
                 return (
                   <tr key={row.key_id}>
@@ -652,6 +657,15 @@ function Tokens({ totpRequired }: { totpRequired: boolean }) {
               })}
             </tbody>
           </table>
+          <Pagination
+            page={pagedTokens.page}
+            pageCount={pagedTokens.pageCount}
+            total={pagedTokens.total}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+          />
+          </>
         )}
       </div>
       {pending ? (

@@ -84,6 +84,8 @@ export function auditQuery(filters: AuditFilters): string {
     if (value) query.set(key, value);
   }
   query.set("limit", String(filters.limit ?? 50));
+  // an audit trail reads newest first (rev 49); the API's default is oldest first
+  query.set("order", "desc");
   if (filters.cursor) query.set("cursor", filters.cursor);
   return query.toString();
 }

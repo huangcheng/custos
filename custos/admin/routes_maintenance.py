@@ -177,16 +177,30 @@ async def get_audit(
     item: str | None = None,
     cursor: str | None = None,
     limit: str | None = None,
+    order: str | None = None,
     p: AdminPrincipal = Depends(require_admin),
 ) -> dict[str, Any]:
-    """Keyset pages (id ascending), any size 1..100 (default 50), AND-combined filters. Plain
-    admin auth; enumeration read — not audited (§4)."""
+    """Keyset pages, any size 1..100 (default 50), AND-combined filters. Plain
+    admin auth; enumeration read — not audited (§4). Default order is id
+    ascending (oldest first, the original contract); ``order=desc`` walks from
+    the newest row backwards. The direction is minted into the cursor, so a
+    client that just replays ``next_cursor`` keeps its direction, and a cursor
+    replayed with the opposite ``order`` is a 422 instead of silently wrong
+    pages (asc pages with ``after``, desc pages with ``before``)."""
     page = _page_limit(limit)
+    if order not in (None, "asc", "desc"):
+        raise AppError("invalid", "order must be asc or desc")
     pepper = request.app.state.settings.pepper_raw
     payload = read_cursor(cursor, pepper, "admin_audit", p.plane) if cursor else {}
-    stmt = select(AuditRow).order_by(AuditRow.id)
+    cursor_order = payload.get("order")
+    if cursor_order is not None and order is not None and order != cursor_order:
+        raise AppError("invalid", "cursor order does not match order")
+    newest_first = (cursor_order or order) == "desc"
+    stmt = select(AuditRow).order_by(AuditRow.id.desc() if newest_first else AuditRow.id)
     if "after" in payload:
         stmt = stmt.where(AuditRow.id > int(payload["after"]))
+    if "before" in payload:
+        stmt = stmt.where(AuditRow.id < int(payload["before"]))
     if actor is not None:
         stmt = stmt.where(AuditRow.actor_id == actor)
     if action is not None:
@@ -213,7 +227,9 @@ async def get_audit(
     rows = rows[:page]
     next_cursor = None
     if has_more and rows:
-        next_cursor = mint_cursor({"after": rows[-1].id}, pepper, "admin_audit", p.plane)
+        edge = {"before": rows[-1].id} if newest_first else {"after": rows[-1].id}
+        edge["order"] = "desc" if newest_first else "asc"
+        next_cursor = mint_cursor(edge, pepper, "admin_audit", p.plane)
     return {
         "items": [
             {

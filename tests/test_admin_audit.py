@@ -47,6 +47,47 @@ async def test_audit_filters_and_pagination(admin_stack) -> None:
         assert r.status_code == 422
 
 
+async def test_audit_desc_walks_newest_first_without_overlap_or_gaps(admin_stack) -> None:
+    """rev 49: ``order=desc`` starts at the newest row and pages backwards with
+    the same cursor shape; ascending stays the default and both orders cover
+    the same rows."""
+    async with admin_stack() as (client, maker, h):
+        csrf = await h["login"](client)
+        hdr = {"x-csrf-token": csrf}
+        for i in range(7):
+            r = await client.post("/api/admin/items", headers=hdr,
+                                  json={"name": f"desc-{i}", "notes": "", "fields": []})
+            assert r.status_code == 201, r.text
+        r = await client.get("/api/admin/audit?action=create&order=desc&limit=4")
+        assert r.status_code == 200, r.text
+        page1 = r.json()
+        names1 = [x["item_name"] for x in page1["items"]]
+        assert names1[0] == "desc-6" and len(names1) == 4 and page1["next_cursor"]
+        assert names1 == sorted(names1, reverse=True)  # newest first within the page
+        r = await client.get(
+            f"/api/admin/audit?action=create&order=desc&limit=4&cursor={page1['next_cursor']}")
+        page2 = r.json()
+        names2 = [x["item_name"] for x in page2["items"]]
+        assert len(names2) == 3 and not page2["next_cursor"]
+        assert not set(names1) & set(names2)
+        # the direction rides in the cursor: replaying it without `order`
+        # keeps paging backwards, and the opposite order is a 422 — never a
+        # silently wrong page
+        r = await client.get(
+            f"/api/admin/audit?action=create&limit=4&cursor={page1['next_cursor']}")
+        assert r.status_code == 200 and [x["item_name"] for x in r.json()["items"]] == names2
+        r = await client.get(
+            f"/api/admin/audit?action=create&order=asc&limit=4&cursor={page1['next_cursor']}")
+        assert r.status_code == 422 and r.json()["code"] == "invalid"
+        # desc and asc are the same set: page 1 (newest 4) then page 2 (older 3), reversed
+        r = await client.get("/api/admin/audit?action=create&limit=100")
+        asc = [x["item_name"] for x in r.json()["items"]]
+        assert asc == (names1 + names2)[::-1]
+        # an invalid order is refused with the closed code, not a 500
+        r = await client.get("/api/admin/audit?order=sideways")
+        assert r.status_code == 422 and r.json()["code"] == "invalid"
+
+
 async def test_audit_never_contains_values(admin_stack) -> None:
     async with admin_stack() as (client, maker, h):
         csrf = await h["login"](client)

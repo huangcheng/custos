@@ -62,9 +62,13 @@ identifiers truncate with `title`.
 - Cards radius 18, hairline border, one soft shadow; grouping inside a card
   or drawer is a sunk **panel** (radius 12), never a nested card.
 - Table rhythm 12/18 head, 15/18 rows, accent-tinted hover on pointer
-  devices only; row actions are right-aligned; a table foot carries the
-  row count and *Load more*. At 680px and below, inventory rows become
-  labelled cards (`data-label` on every cell).
+  devices only; the header row is pinned inside a card bounded to 72vh so a
+  long inventory scrolls under it. Row actions are right-aligned. Lists are
+  paginated on the client (the Janus idiom): the whole list is loaded once,
+  then sliced 20/50/100/200 with numbered pages and a "N rows · page X / Y"
+  caption — never a "Load more" cursor. At 680px and below, inventory rows
+  become labelled cards (`data-label` on every cell) and only the current page
+  button stays between the arrows.
 - Sidebar 248px: filled accent mark, line icons in the nav, the sign-out
   styled as a nav item. At 900px it becomes a top bar that sizes to its
   content; at 680px the nav takes its own full-width row.
@@ -86,6 +90,12 @@ identifiers truncate with `title`.
 - **Audit detail** renders as an ink code block behind a keyboard-reachable
   row toggle.
 - **Stats** sit in a labelled grid (`dl.stats`), counts in tabular numerals.
+- **Time cells** show the operator's wall clock (`HH:MM:SS` today,
+  `MM-DD HH:MM:SS` otherwise, older rows dimmed) with the raw UTC in the
+  tooltip — APIs and storage stay UTC. **Loading** is a skeleton (pulsing bars
+  where the rows will be, the sentence for assistive tech only), never a line
+  of grey text. **Audit details** expand into `key=value` rows, not a JSON
+  blob. One thin scrollbar language everywhere.
 - **Login**: the Turnstile widget spans the form like every control
   (`size: flexible`), stays visible (`appearance: always` — the operator asked
   to see the human-verification step), and matches the console (light,

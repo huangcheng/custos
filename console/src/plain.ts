@@ -19,13 +19,42 @@ export function maskSecret(): string {
   return MASK;
 }
 
-/** A server ISO-8601 UTC timestamp as the console's column stamp. The API
- *  always speaks UTC ISO-8601 (`…+00:00`), so the fixed format is
- *  unambiguous (and one place to change if the console ever localises); a
- *  missing value renders as an em dash rather than a blank cell. */
-export function stamp(iso: string | null | undefined): string {
-  if (!iso) return "—";
-  return iso.slice(0, 19).replace("T", " ");
+// Intl formatters are expensive to construct; one set serves every cell.
+// Intl formatters are expensive to construct; one serves every cell. Only the
+// clock needs Intl (locale-shaped); the numeric date parts are locale-free.
+const TIME_FORMAT = new Intl.DateTimeFormat("en-GB", {
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/** A display-only time label in the browser's zone — the family convention
+ *  (Janus): APIs and storage stay UTC, the console shows the operator's wall
+ *  clock, "HH:MM:SS" for today, "MM-DD HH:MM:SS" for older rows this year and
+ *  "YYYY-MM-DD HH:MM:SS" for other years, so the column reads at a glance and
+ *  an old entry is never mistaken for a recent one; the raw ISO stays available
+ *  for the tooltip. Explicit locales keep the label identical in every browser.
+ *  Returns null for a missing value. */
+export function eventTime(
+  iso: string | null | undefined,
+): { label: string; today: boolean } | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return { label: iso, today: false };
+  const now = new Date();
+  const today =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  const time = TIME_FORMAT.format(date);
+  if (today) return { label: time, today };
+  const month = pad2(date.getMonth() + 1);
+  const day = pad2(date.getDate());
+  const year = date.getFullYear();
+  const datePart = year === now.getFullYear() ? `${month}-${day}` : `${year}-${month}-${day}`;
+  return { label: `${datePart} ${time}`, today };
 }
 
 /** Containers that must never be rendered through an HTML sink. */

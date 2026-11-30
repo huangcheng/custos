@@ -2,10 +2,14 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../api";
 import { Button, Notice, SelectField, TextField } from "../components/Field";
 import { EmptyState } from "../components/EmptyState";
+import { EventTime } from "../components/EventTime";
 import { PageHeader } from "../components/PageHeader";
+import { Pagination } from "../components/Pagination";
 import { IconAudit, IconChevron } from "../components/icons";
 import { auditQuery, type AuditFilters } from "../keys";
-import { stamp, truncate } from "../plain";
+import { fetchAll } from "../pagination";
+import { usePagination } from "../usePagination";
+import { truncate } from "../plain";
 import type { AuditRow, Page } from "../types";
 
 const ACTIONS = [
@@ -45,35 +49,49 @@ const ACTIONS = [
   "search",
 ];
 
+// the trail can be long: the client pulls the newest rows up to this cap
+// (the API pages newest first) and paginates those
+const AUDIT_CAP = 500;
+
 export function Audit() {
   const [filters, setFilters] = useState<AuditFilters>({});
   const [draft, setDraft] = useState({ actor: "", action: "", item: "", from: "", to: "" });
   const [rows, setRows] = useState<AuditRow[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
+  // the client paginates (sibling idiom): the matching trail is loaded once,
+  // bounded to the newest rows, then sliced into numbered pages
+  const [truncated, setTruncated] = useState(false);
+  // the loaded window: the newest AUDIT_CAP rows first, widened on demand so
+  // older entries stay reachable ("not visible" must never read as "did not
+  // happen")
+  const [cap, setCap] = useState(AUDIT_CAP);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   // a failed fetch must never read as a filter miss
   const [loadFailed, setLoadFailed] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
 
-  // Filter changes and "Load more" both fetch; a stale response must never be
-  // appended to a newer filter set, so every call carries a generation stamp.
+  // A new filter set must never be answered by a stale response, so every
+  // load carries a generation stamp. The audit trail can be long: the client
+  // pulls the newest rows up to a cap and paginates those.
   const generation = useRef(0);
 
   const load = useCallback(
-    async (next: string | null, active: AuditFilters) => {
+    async (active: AuditFilters) => {
       const mine = (generation.current += 1);
       setLoading(true);
       setError("");
       try {
-        const page = await api<Page<AuditRow>>(
-          "GET",
-          `/api/admin/audit?${auditQuery({ ...active, cursor: next })}`,
+        const result = await fetchAll(
+          (cursor) =>
+            // the server accepts up to 100 rows per page: half the round trips
+            api<Page<AuditRow>>("GET", `/api/admin/audit?${auditQuery({ ...active, cursor, limit: 100 })}`),
+          (row) => String(row.id),
+          { maxRows: cap },
         );
         if (generation.current !== mine) return; // superseded
         setLoadFailed(false);
-        setRows((prev) => (next ? [...prev, ...page.items] : page.items));
-        setCursor(page.next_cursor);
+        setRows(result.rows);
+        setTruncated(result.truncated);
       } catch (err) {
         if (generation.current !== mine) return;
         setLoadFailed(true);
@@ -82,17 +100,17 @@ export function Audit() {
         if (generation.current === mine) setLoading(false);
       }
     },
-    [],
+    [cap],
   );
 
   useEffect(() => {
-    void load(null, filters);
+    void load(filters);
   }, [load, filters]);
 
   // a trail that has not loaded yet must never read as "nothing matched", and
   // a failed fetch must never read as an empty trail
   const emptyState = () => {
-    if (loading) return <EmptyState title="Loading entries…" />;
+    if (loading) return <EmptyState loading title="Loading entries…" />;
     if (loadFailed) return <EmptyState title="Cannot load the audit log" />;
     return (
       <EmptyState mark={<IconAudit size={22} />} title="No entries match these filters">
@@ -100,6 +118,10 @@ export function Audit() {
       </EmptyState>
     );
   };
+
+  // a new filter set lands on page 1
+  const { setPage, pageSize, setPageSize, paged } = usePagination(rows);
+  useEffect(() => setPage(1), [filters, setPage]);
 
   return (
     <>
@@ -181,7 +203,7 @@ export function Audit() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => (
+                {paged.slice.map((row) => (
                   <Fragment key={row.id}>
                     <tr
                       className="clickable"
@@ -199,7 +221,7 @@ export function Audit() {
                           }}
                         >
                           <IconChevron size={12} />
-                          {stamp(row.ts)}
+                          <EventTime iso={row.ts} />
                         </button>
                       </td>
                       <td data-label="Actor">
@@ -225,7 +247,23 @@ export function Audit() {
                     {open === row.id ? (
                       <tr className="detail-row">
                         <td colSpan={5}>
-                          <pre className="code">{JSON.stringify(row.detail, null, 2)}</pre>
+                          {/* the sibling idiom: key=value rows, not a JSON blob —
+                              plain values read at a glance, structured ones
+                              stay compact JSON in the value column */}
+                          {Object.keys(row.detail).length === 0 ? (
+                            // a list/read action records no detail: say so
+                            // rather than rendering an empty sunk row
+                            <p className="detail-empty">No detail recorded for this entry.</p>
+                          ) : (
+                            <dl className="detail-kv">
+                              {Object.entries(row.detail).map(([key, value]) => (
+                                <Fragment key={key}>
+                                  <dt>{key}</dt>
+                                  <dd>{typeof value === "string" ? value : JSON.stringify(value)}</dd>
+                                </Fragment>
+                              ))}
+                            </dl>
+                          )}
                         </td>
                       </tr>
                     ) : null}
@@ -233,16 +271,16 @@ export function Audit() {
                 ))}
               </tbody>
             </table>
-            <div className="table-foot">
-              <span>{rows.length} shown{cursor ? " · more available" : ""}</span>
-              {cursor ? (
-                <Button
-                  label={loading ? "Loading…" : "Load more"}
-                  onClick={() => void load(cursor, filters)}
-                  disabled={loading}
-                />
-              ) : null}
-            </div>
+            <Pagination
+              page={paged.page}
+              pageCount={paged.pageCount}
+              total={paged.total}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+              note={truncated ? `newest ${rows.length} entries` : undefined}
+              onLoadMore={truncated ? () => setCap((c) => c + AUDIT_CAP) : undefined}
+            />
           </>
         )}
       </div>
