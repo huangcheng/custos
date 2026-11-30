@@ -91,8 +91,9 @@ identifiers truncate with `title`.
   to see the human-verification step), and matches the console (light,
   English) — never the stock 300×65 box in the browser's locale. A blocked
   script or a Cloudflare error becomes a visible Notice with a retry, never a
-  silent form. The alternative sign-in routes are centred text actions under
-  the primary button.
+  silent form. The passkey alternative is a full-width outline button with
+  the fingerprint glyph below an "or" divider (the Janus idiom); the
+  recovery-code fallback stays a centred text action.
 
 ## Rules
 

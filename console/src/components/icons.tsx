@@ -112,3 +112,19 @@ export function IconShield(props: IconProps) {
     </Icon>
   );
 }
+
+// a fingerprint: the family's glyph for passkeys (Janus's login uses one too)
+export function IconPasskey(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M12 10.5a3.5 3.5 0 0 1 3.5 3.5v2.5" />
+      <path d="M12 13.5v4.5" />
+      <path d="M8.5 14a3.5 3.5 0 0 1 .3-1.5" />
+      <path d="M7 8.5a7 7 0 0 1 10 0" />
+      <path d="M5.5 12.5a7 7 0 0 1 .7-2.5" />
+      <path d="M18.5 12.5a7 7 0 0 0-.7-2.5" />
+      <path d="M8.8 19.5a9 9 0 0 1-.8-3" />
+      <path d="M15.2 19.5c.9-.9 1.5-1.9 1.8-3" />
+    </Icon>
+  );
+}

@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, setCsrf, setCsrf as rememberCsrf } from "../api";
 import { Button, Notice, TextField } from "../components/Field";
+import { IconPasskey } from "../components/icons";
 import { LoginInputError, loginPayload, setupPayload } from "../login";
 import type { AuthStatus } from "../types";
 import {
@@ -534,33 +535,38 @@ export function Login({ status, onAuthenticated }: Props) {
                 />
               )}
               {!setup ? (
-                <div className="row auth-secondary">
+                <>
+                  {status.passkey_available ? (
+                    <>
+                      <div className="auth-divider" aria-hidden="true">or</div>
+                      {/* the sibling idiom (Janus): a full-width outline button
+                          with the passkey glyph, not a bare text link */}
+                      <div className="auth-passkey">
+                        <Button label="Use passkey" onClick={() => void passkey()} disabled={busy}>
+                          <IconPasskey size={18} />
+                        </Button>
+                      </div>
+                    </>
+                  ) : null}
                   {/* recovery is a TOTP fallback: on the code step when TOTP is
                       enabled; inline here only in the TOTP-off recovery window */}
                   {!status.totp_required && status.recovery_available ? (
-                    <button
-                      type="button"
-                      className="ghost"
-                      onClick={() => {
-                        setUseRecovery((prev) => !prev);
-                        setSecond("");
-                        setError("");
-                      }}
-                    >
-                      {useRecovery ? "Use password only" : "Use a recovery code"}
-                    </button>
+                    <div className="row auth-secondary">
+                      <button
+                        type="button"
+                        className="ghost"
+                        disabled={busy}
+                        onClick={() => {
+                          setUseRecovery((prev) => !prev);
+                          setSecond("");
+                          setError("");
+                        }}
+                      >
+                        {useRecovery ? "Use password only" : "Use a recovery code"}
+                      </button>
+                    </div>
                   ) : null}
-                  {status.passkey_available ? (
-                    <button
-                      type="button"
-                      className="ghost"
-                      onClick={() => void passkey()}
-                      disabled={busy}
-                    >
-                      Use a passkey
-                    </button>
-                  ) : null}
-                </div>
+                </>
               ) : null}
             </Fragment>
           )}
