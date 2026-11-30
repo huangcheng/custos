@@ -88,6 +88,42 @@ async def test_audit_desc_walks_newest_first_without_overlap_or_gaps(admin_stack
         assert r.status_code == 422 and r.json()["code"] == "invalid"
 
 
+async def test_write_audit_names_the_changed_fields(admin_stack) -> None:
+    """rev 50: the write audit detail names the fields written/changed — names,
+    never values — so the item history can say WHAT changed."""
+    async with admin_stack() as (client, maker, h):
+        csrf = await h["login"](client)
+        hdr = {"x-csrf-token": csrf}
+        r = await client.post("/api/admin/items", headers=hdr,
+                              json={"name": "hist", "notes": "", "fields": [
+                                  {"name": "TOKEN", "secret": True, "value": SENTINEL},
+                                  {"name": "REGION", "secret": False, "value": "eu"}]})
+        assert r.status_code == 201, r.text
+        r = await client.get("/api/admin/audit?item=hist&action=create")
+        created = r.json()["items"][0]
+        assert sorted(created["detail"]["fields"]) == ["REGION", "TOKEN"]
+        assert SENTINEL not in r.text
+        # change only REGION: the put names exactly that field, not the kept one
+        r = await client.put("/api/admin/items/hist", headers={**hdr, "if-match": '"1"'},
+                             json={"notes": "", "fields": [
+                                 {"name": "TOKEN", "secret": True},
+                                 {"name": "REGION", "secret": False, "value": "eu-west"}]})
+        assert r.status_code == 200, r.text
+        r = await client.get("/api/admin/audit?item=hist&action=put")
+        put = r.json()["items"][0]
+        assert put["detail"]["fields"] == ["REGION"]
+        # a no-op write names nothing (the revision still moves, as designed)
+        r = await client.put("/api/admin/items/hist", headers={**hdr, "if-match": '"2"'},
+                             json={"notes": "", "fields": [
+                                 {"name": "TOKEN", "secret": True},
+                                 {"name": "REGION", "secret": False, "value": "eu-west"}]})
+        assert r.status_code == 200, r.text
+        r = await client.get("/api/admin/audit?item=hist&action=put&order=desc")
+        noop = r.json()["items"][0]
+        assert noop["detail"]["fields"] == []
+        assert SENTINEL not in r.text
+
+
 async def test_audit_never_contains_values(admin_stack) -> None:
     async with admin_stack() as (client, maker, h):
         csrf = await h["login"](client)

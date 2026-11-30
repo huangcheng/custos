@@ -118,6 +118,43 @@ export function diffLines(before: string, after: string): DiffRow[] {
   return out;
 }
 
+/** The activity line for one audit row: the event plus WHAT it touched, from
+ *  the row's detail (names, never values). Old rows without detail fall back
+ *  to the bare event name. */
+export function historyEventLabel(row: {
+  action: string;
+  item_name?: string | null;
+  detail?: Record<string, unknown>;
+}): string {
+  const detail = row.detail ?? {};
+  const from = typeof detail.from === "string" ? detail.from : null;
+  const field = typeof detail.field === "string" ? detail.field : null;
+  const fields = Array.isArray(detail.fields)
+    ? detail.fields.filter((f): f is string => typeof f === "string")
+    : [];
+  // a long field list is summarised, not wrapped into a wall of names
+  const FIELD_SUMMARY_MAX = 6;
+  const shown = fields.slice(0, FIELD_SUMMARY_MAX).join(", ");
+  const more = fields.length > FIELD_SUMMARY_MAX ? ` +${fields.length - FIELD_SUMMARY_MAX} more` : "";
+  switch (row.action) {
+    case "create":
+      return fields.length
+        ? `Created with ${fields.length} field${fields.length === 1 ? "" : "s"}: ${shown}${more}`
+        : historyActionLabel(row.action);
+    case "put":
+    case "patch":
+      // the write set includes a removed field's name: an update that removes
+      // REGION is still "Updated …" (the snapshot's diff shows the removal)
+      return fields.length ? `Updated ${shown}${more}` : historyActionLabel(row.action);
+    case "rename":
+      return from && row.item_name ? `Renamed ${from} → ${row.item_name}` : historyActionLabel(row.action);
+    case "field.rename":
+      return from && field ? `Field renamed ${from} → ${field}` : historyActionLabel(row.action);
+    default:
+      return historyActionLabel(row.action);
+  }
+}
+
 export function revisionEtag(revision: number): string {
   return String(revision);
 }

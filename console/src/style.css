@@ -433,7 +433,7 @@ button.danger { color: var(--danger); border-color: #e6c3c0; background: var(--d
 /* history: an activity line per write and a then/now diff per superseded
    value — the same two palette tints as notice and accent, never new colours */
 .history-panel .event-time { flex-shrink: 0; }
-.history-action { font-size: 12.5px; color: var(--text); }
+.history-action { font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; }
 .history-snapshot { padding: 6px 0; }
 .history-snapshot > .row { align-items: center; gap: 10px; }
 .diff {
@@ -555,6 +555,9 @@ label {
 label > span:first-child, label > .label-text { line-height: var(--label-h); }
 .hint { font-size: 12px; font-weight: 400; line-height: 1.45; color: var(--text-dim); }
 .hint:empty { display: none; }
+/* the add-field control is a field-shaped panel (dashed: not saved yet) so its
+   input shares the other fields' content width */
+.new-field { border-style: dashed; }
 
 input:where(:not([type="checkbox"]):not([type="radio"])), select, textarea {
   font: 400 13.5px/1.4 var(--sans);

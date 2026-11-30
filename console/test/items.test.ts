@@ -7,6 +7,7 @@ import {
   formFromItem,
   HISTORY_ACTIONS,
   historyActionLabel,
+  historyEventLabel,
   itemEditBody,
 } from "../src/items.ts";
 import { MASK } from "../src/plain.ts";
@@ -72,6 +73,31 @@ test("historyActionLabel names every write, and reads never enter the history", 
   assert.equal(historyActionLabel("something.new"), "something.new");
   assert.ok(HISTORY_ACTIONS.has("create") && HISTORY_ACTIONS.has("field.rename"));
   assert.ok(!HISTORY_ACTIONS.has("reveal") && !HISTORY_ACTIONS.has("history") && !HISTORY_ACTIONS.has("list"));
+});
+
+test("historyEventLabel says what changed, using names only", () => {
+  assert.equal(
+    historyEventLabel({ action: "create", detail: { fields: ["TOKEN", "REGION"] } }),
+    "Created with 2 fields: TOKEN, REGION",
+  );
+  assert.equal(historyEventLabel({ action: "put", detail: { fields: ["REGION"] } }), "Updated REGION");
+  assert.equal(historyEventLabel({ action: "put", detail: { fields: [] } }), "Updated");
+  assert.equal(
+    historyEventLabel({ action: "rename", item_name: "googlemaps", detail: { from: "google-map" } }),
+    "Renamed google-map → googlemaps",
+  );
+  assert.equal(
+    historyEventLabel({ action: "field.rename", detail: { from: "TOKEN", field: "ACCESS_KEY" } }),
+    "Field renamed TOKEN → ACCESS_KEY",
+  );
+  // old rows without detail still render
+  assert.equal(historyEventLabel({ action: "create" }), "Created");
+  assert.equal(historyEventLabel({ action: "delete" }), "Soft-deleted");
+  // a long field list is summarised, not dumped
+  assert.match(
+    historyEventLabel({ action: "put", detail: { fields: ["A", "B", "C", "D", "E", "F", "G"] } }),
+    /\+1 more$/,
+  );
 });
 
 test("diffLines marks removed, added and unchanged lines", () => {

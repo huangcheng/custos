@@ -185,16 +185,20 @@ async def _apply_ops(
     ops: list[Op],
     existing_rows: list[Field],
     existing_views: dict[str, FieldView],
-) -> tuple[dict[str, dict[str, Any]], list[str]]:
-    """Apply ops in array order; returns (response field entries, evicted ids)."""
+) -> tuple[dict[str, dict[str, Any]], list[str], list[str]]:
+    """Apply ops in array order; returns (response field entries, evicted ids,
+    the names of the fields actually written — new, changed or removed, so the
+    audit can say WHAT changed, not only that the revision moved)."""
     ceiling = _Ceiling()
     rows_by_name = {f.name: f for f in existing_rows}
     evicted_ids: list[str] = []
+    changed_fields: list[str] = []
     supplied: dict[str, dict[str, Any]] = {}
     for op in ops:
         row = rows_by_name.get(op.name)
         if op.kind == "remove":
             if row is not None:
+                changed_fields.append(op.name)
                 await _append_history(
                     session, vault, p, item, row, existing_views[op.name], evicted_ids, ceiling
                 )
@@ -210,6 +214,8 @@ async def _apply_ops(
                 await _append_history(
                     session, vault, p, item, row, existing_views[op.name], evicted_ids, ceiling
                 )
+            if changed:
+                changed_fields.append(op.name)
             if row is None:
                 row = Field(id=uuid.uuid4(), item_id=item.id, name=op.name, secret=op.secret)
                 if op.secret:
@@ -235,7 +241,8 @@ async def _apply_ops(
                 supplied[op.name] = {"name": op.name, "secret": True, "kept": True}
             elif view is not None:
                 supplied[op.name] = {"name": op.name, "secret": False, "value": view.value}
-    return supplied, evicted_ids
+    # a remove+set of the same name is one change, reported once
+    return supplied, evicted_ids, list(dict.fromkeys(changed_fields))
 
 
 def _materialize_post(
@@ -260,6 +267,7 @@ async def _audit_write(
     pre_revision: int,
     evicted_ids: list[str],
     extra_detail: dict[str, Any] | None = None,
+    fields: list[str] | None = None,
 ) -> None:
     """Success audits commit WITH the write (a rolled-back write leaves no
     ok:true row). Failure audits stay independent per §4."""
@@ -273,8 +281,11 @@ async def _audit_write(
     }
     if evicted_ids:
         detail["evicted_ids"] = evicted_ids[:64]
+    if fields is not None:
+        # names only, never values: the history can then say WHAT changed
+        detail["fields"] = fields[:64]
     if extra_detail:
-        reserved = {"pre_revision", "revision", "evicted", "evicted_ids"}
+        reserved = {"pre_revision", "revision", "evicted", "evicted_ids", "fields"}
         if reserved & extra_detail.keys():
             raise ValueError("extra_detail must not overwrite reserved audit keys")
         detail.update(extra_detail)
@@ -346,7 +357,7 @@ async def create_item(
         session.add(row)  # complete row: the XOR CHECK never sees a partial insert
         supplied[view.name] = {"name": view.name, "secret": view.secret, "value": view.value}
     await session.flush()
-    await _audit_write(session, p, "create", item, 0, [])
+    await _audit_write(session, p, "create", item, 0, [], fields=[v.name for v in views])
     resp = _response(item, supplied, notes, mask=mask)
     resp["created"] = True
     return resp
@@ -414,7 +425,7 @@ async def put_item(
     post = _materialize_post(views, ops)
     check_caps(name, notes, list(post.values()))
     pre_revision = item.revision
-    supplied, evicted = await _apply_ops(session, vault, p, item, ops, fields, views)
+    supplied, evicted, changed = await _apply_ops(session, vault, p, item, ops, fields, views)
     item.notes = notes
     item.revision += 1
     await session.flush()
@@ -423,6 +434,7 @@ async def put_item(
         {"allow_sensitive": True}
         if allow_downgrade and getattr(p, "allow_sensitive", False)
         else None,
+        fields=changed,
     )
     return _response(item, supplied, notes, mask=mask)
 
@@ -454,7 +466,7 @@ async def patch_item(
     post = _materialize_post(views, ops)
     check_caps(name, new_notes, list(post.values()))
     pre_revision = item.revision
-    supplied, evicted = await _apply_ops(session, vault, p, item, ops, fields, views)
+    supplied, evicted, changed = await _apply_ops(session, vault, p, item, ops, fields, views)
     # kept fields not explicitly mentioned stay as-is; include kept secrets
     for f in fields:
         if f.name in post and f.name not in supplied and post[f.name].secret:
@@ -471,6 +483,7 @@ async def patch_item(
         {"allow_sensitive": True}
         if allow_downgrade and getattr(p, "allow_sensitive", False)
         else None,
+        fields=changed,
     )
     return _response(item, supplied, new_notes, mask=mask)
 

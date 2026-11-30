@@ -914,8 +914,8 @@ ok(RESTORE === 200, `restore undeletes the item (status ${RESTORE})`);
     if (!row) throw new Error("item row not found");
     [...row.querySelectorAll("button")].find((b) => /^Open$/.test(b.textContent.trim())).click();
   }, { item: ITEM });
-  await until(() => page.evaluate(() => !!document.querySelector(".drawer .panel")),
-    "the item drawer with its field panels");
+  await until(() => page.evaluate(() => /revision \d+/.test(document.querySelector(".drawer")?.textContent || "")),
+    "the item drawer with its field panels (loaded — the add-field panel alone is not the item)");
   const panelNames = () => page.evaluate(() =>
     [...document.querySelectorAll(".drawer .panel .cell-main")]
       .map((el) => el.textContent.trim())
@@ -1133,12 +1133,15 @@ const editValue = async (field, value) => {
 const diffLinesNow = () => page.evaluate(() => [...document.querySelectorAll(".diff-line")].map((l) => `${l.className}:${l.textContent}`));
 await histOpen();
 ok((await historyText()).includes("Created"), "a never-edited item still has a history: its creation");
+ok(/Created with 2 fields: (REGION, HISTKEY|HISTKEY, REGION)/.test(await historyText()), "the creation names the fields it wrote");
 await editValue("REGION", "eu-west");
 await clickWhenReady("^Save$", ".drawer", "save the value change");
 await until(() => page.evaluate(() => !document.querySelector(".drawer")), "the drawer closes after save");
 await histOpen();
 const afterEdit = await historyText();
 ok(afterEdit.includes("Updated") && afterEdit.includes("Previous values") && afterEdit.includes("REGION"), "an edit adds an activity entry and a previous value");
+const activityLabels = await page.evaluate(() => [...document.querySelectorAll(".history-panel .history-action")].map((el) => el.textContent.trim()));
+ok(activityLabels.includes("Updated REGION") && !activityLabels.some((l) => l.startsWith("Updated") && l.includes("HISTKEY")), `the update names the changed field and only that one (${JSON.stringify(activityLabels)})`);
 await clickWhenReady("^Compare$", ".history-panel", "compare the superseded value");
 await until(() => page.evaluate(() => document.querySelectorAll(".diff-line").length >= 2), "the diff renders");
 const diff = await diffLinesNow();
@@ -1152,8 +1155,10 @@ await until(() => page.evaluate(() => !document.querySelector(".drawer")), "the 
 await histOpen();
 // scope by the row's field name: two snapshots means two Compare buttons, and
 // the first is not necessarily the one under test
+// scope by the snapshot row: an activity line also names the field, and it has
+// no Compare button
 await page.evaluate(() => {
-  const li = [...document.querySelectorAll(".history-panel li")].find((x) => x.textContent.includes("HISTKEY"));
+  const li = [...document.querySelectorAll(".history-panel li.history-snapshot")].find((x) => x.querySelector(".mono")?.textContent.trim() === "HISTKEY");
   const b = [...(li?.querySelectorAll("button") ?? [])].find((x) => /^Compare$/.test(x.textContent));
   if (!b) throw new Error("no Compare button on the HISTKEY snapshot");
   b.click();
@@ -1171,7 +1176,14 @@ ok(await page.evaluate(() => {
   if (!label) return false;
   const input = label.querySelector("input");
   if (!input) return false;
-  return !!label.querySelector(".hint") && Math.abs(input.getBoundingClientRect().width - label.getBoundingClientRect().width) < 2;
+  // unified with the sibling fields: the same content width as a field panel's
+  // value input, not a short box stranded under its label
+  const sibling = [...document.querySelectorAll(".drawer .panel label")]
+    .map((l) => l.querySelector("input"))
+    .find((el) => el && el.closest("label")?.textContent.startsWith("Value"));
+  return !!label.querySelector(".hint")
+    && Math.abs(input.getBoundingClientRect().width - label.getBoundingClientRect().width) < 2
+    && !!sibling && Math.abs(input.getBoundingClientRect().width - sibling.getBoundingClientRect().width) < 2;
 }), "the add-field row is a labelled full-width field with its own hint slot");
 // a removed field: the diff says the field is gone instead of showing an
 // empty "now" side
@@ -1184,7 +1196,9 @@ await clickWhenReady("^Save$", ".drawer", "save the field removal");
 await until(() => page.evaluate(() => !document.querySelector(".drawer")), "the drawer closes after the removal");
 await histOpen();
 await page.evaluate(() => {
-  const li = [...document.querySelectorAll(".history-panel li")].find((x) => x.textContent.includes("REGION"));
+  // the newest REGION snapshot is the removal (newest first); the field name
+  // match must stay on snapshot rows, never on activity lines
+  const li = [...document.querySelectorAll(".history-panel li.history-snapshot")].find((x) => x.querySelector(".mono")?.textContent.trim() === "REGION");
   [...(li?.querySelectorAll("button") ?? [])].find((b) => /^Compare$/.test(b.textContent))?.click();
 });
 await until(() => page.evaluate(() => !!document.querySelector(".diff-note")), "the removed-field note");

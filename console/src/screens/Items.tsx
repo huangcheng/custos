@@ -15,7 +15,7 @@ import {
   emptyForm,
   formFromItem,
   HISTORY_ACTIONS,
-  historyActionLabel,
+  historyEventLabel,
   itemEditBody,
   type FieldDraft,
   type ItemForm,
@@ -918,8 +918,11 @@ function ItemDrawer({
             ) : null}
           </div>
         ))}
-        <div className="row">
-          <label className="new-field">
+        {/* the same panel shape as a saved field (dashed = not saved yet), so
+            its input shares the other fields' content width — a bare label
+            would sit ~30px wider than the panel inputs */}
+        <div className="panel stack new-field">
+          <label>
             <span className="label-text">Add a field</span>
             <input
               placeholder="UPPER_SNAKE"
@@ -947,7 +950,7 @@ function ItemDrawer({
               {activityRows.map((row) => (
                   <li key={row.id} className="row">
                     <EventTime iso={row.ts} />
-                    <span className="history-action">{historyActionLabel(row.action)}</span>
+                    <span className="history-action">{historyEventLabel(row)}</span>
                   </li>
                 ))}
             </ul>

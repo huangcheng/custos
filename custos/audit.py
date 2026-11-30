@@ -48,7 +48,7 @@ AUTH_EVENT_KINDS: frozenset[str] = frozenset(
 DETAIL_KEYS: frozenset[str] = frozenset(
     {
         "pre_revision", "revision", "evicted", "evicted_ids", "dropped_unreadable",
-        "from", "field",
+        "from", "field", "fields",
         "codes_consumed", "count", "remaining", "skipped", "key_id", "break_glass",
         "allow_sensitive", "allow_hazardous", "ip", "stage", "reason", "created", "pruned",
         "tokens_revoked", "sessions_invalidated",
