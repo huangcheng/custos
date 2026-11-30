@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, status } from "../api";
 import { Button, Notice, TextArea, TextField } from "../components/Field";
 import { Confirm } from "../components/Confirm";
@@ -10,9 +10,12 @@ import { PageHeader } from "../components/PageHeader";
 import { Pagination } from "../components/Pagination";
 import { IconClose, IconItems, IconSearch } from "../components/icons";
 import {
+  diffLines,
+  diffSign,
   emptyForm,
   formFromItem,
-  historyLabel,
+  HISTORY_ACTIONS,
+  historyActionLabel,
   itemEditBody,
   type FieldDraft,
   type ItemForm,
@@ -20,7 +23,7 @@ import {
 import { fetchAll } from "../pagination";
 import { usePagination } from "../usePagination";
 import { MASK, truncate } from "../plain";
-import type { HistoryRow, HistorySnapshot, Item, ListRow, Page } from "../types";
+import type { AuditRow, HistoryRow, HistorySnapshot, Item, ListRow, Page } from "../types";
 
 // the whole inventory is loaded once, bounded, so the client can paginate:
 // 100 rows per request (the server's page maximum), 2000 rows at most
@@ -411,7 +414,23 @@ function ItemDrawer({
 
   const [history, setHistory] = useState<HistoryRow[] | null>(null);
   const [historyCursor, setHistoryCursor] = useState<string | null>(null);
-  const [snapshot, setSnapshot] = useState<{ name: string; value: string } | null>(null);
+  // what happened to the item (audit writes) — the history must not be empty
+  // for an item that was only ever created
+  const [activity, setActivity] = useState<AuditRow[] | null>(null);
+  // the open "then vs now" comparison for one superseded value
+  const [diffFor, setDiffFor] = useState<string | null>(null);
+  const [diff, setDiff] = useState<{ before: string; after: string | null } | null>(null);
+  // the audit takes a single action filter, so the write set is filtered
+  // client-side over one page — and only successful writes are activity
+  const activityRows = useMemo(
+    () => (activity ?? []).filter((r) => HISTORY_ACTIONS.has(r.action) && r.ok),
+    [activity],
+  );
+  // computed once per comparison, not on every render of the drawer
+  const diffRows = useMemo(
+    () => (diff ? diffLines(diff.before, diff.after ?? "") : []),
+    [diff],
+  );
 
   useEffect(() => {
     // Reset FIRST: a stale form + the previous item's revision must never be
@@ -420,7 +439,9 @@ function ItemDrawer({
     setForm(emptyForm());
     setRevealed({});
     setHistory(null);
-    setSnapshot(null);
+    setActivity(null);
+    setDiffFor(null);
+    setDiff(null);
     if (!existing) return;
     let cancelled = false;
     void api<Item>("GET", `/api/admin/items/${encodeURIComponent(existing)}`)
@@ -509,20 +530,28 @@ function ItemDrawer({
     }
   };
 
+  // one place reads a field's live value: the plain value is already on the
+  // loaded item, a secret takes the item reveal (session-only, rev 41)
+  const readLiveValue = async (name: string): Promise<string> => {
+    if (!item) throw new Error("the item has not loaded yet");
+    const live = item.fields.find((f) => f.name === name);
+    if (!live) throw new Error(`field ${name} is not saved yet`);
+    if (!live.secret) return live.value ?? "";
+    const data = await api<Item>(
+      "GET",
+      `/api/admin/items/${encodeURIComponent(item.name)}/reveal`,
+    );
+    const found = data.fields.find((f) => f.name === name);
+    if (!found) throw new Error(`field ${name} is not saved yet`);
+    return found.value ?? "";
+  };
+
   const reveal = (name: string) => {
-    const target = existing;
-    if (!target) return;
+    if (!existing) return;
     return guardedReveal(
       async () => {
-        const data = await api<Item>(
-          "GET",
-          `/api/admin/items/${encodeURIComponent(target)}/reveal`,
-        );
-        const found = data.fields.find((f) => f.name === name);
-        // an unsaved field is not on the server: say so instead of showing
-        // a blank "revealed" value
-        if (!found) throw new Error(`field ${name} is not saved yet`);
-        setRevealed((prev) => ({ ...prev, [name]: found.value ?? "" }));
+        const value = await readLiveValue(name);
+        setRevealed((prev) => ({ ...prev, [name]: value }));
       },
       () =>
         setRevealed((prev) => {
@@ -538,10 +567,40 @@ function ItemDrawer({
     try {
       const query = new URLSearchParams({ limit: "50" });
       if (next) query.set("cursor", next);
-      const page = await api<Page<HistoryRow>>(
-        "GET",
-        `/api/admin/items/${encodeURIComponent(existing)}/history?${query}`,
-      );
+      // the activity comes from the audit trail (writes only): retroactive,
+      // so an item that was only created still has a history. It is loaded
+      // once; "Load older" pages the value snapshots, not the activity
+      // the snapshots and the activity are independent reads: a failed audit
+      // fetch must not hide the values (and vice versa)
+      const [pageResult, writesResult] = await Promise.allSettled([
+        api<Page<HistoryRow>>(
+          "GET",
+          `/api/admin/items/${encodeURIComponent(existing)}/history?${query}`,
+        ),
+        next
+          ? Promise.resolve(null)
+          : api<Page<AuditRow>>(
+              "GET",
+              `/api/admin/audit?${new URLSearchParams({ item: existing, order: "desc", limit: "50" })}`,
+            ),
+      ]);
+      if (writesResult.status === "fulfilled" && writesResult.value) {
+        // note: the audit is name-exact, so activity before a rename lives
+        // under the old name (the value snapshots follow the item id)
+        setActivity(writesResult.value.items);
+      }
+      // the activity above survives a snapshot failure: the throw only reports
+      // the snapshot problem, it does not discard a good audit read
+      if (pageResult.status === "rejected") throw pageResult.reason;
+      const page = pageResult.value;
+      // the activity is independent: keep a good audit read even if the
+      // snapshot page failed (and vice versa — the throw below only reports
+      // the snapshot failure)
+      if (writesResult.status === "fulfilled" && writesResult.value) {
+        // note: the audit is name-exact, so activity before a rename lives
+        // under the old name (the value snapshots follow the item id)
+        setActivity(writesResult.value.items);
+      }
       setHistory((prev) => (next && prev ? [...prev, ...page.items] : page.items));
       setHistoryCursor(page.next_cursor);
     } catch (err) {
@@ -549,18 +608,36 @@ function ItemDrawer({
     }
   };
 
-  const revealSnapshot = (id: string) => {
+  // Compare a superseded value with the live one. Both sides are session-only
+  // reads (rev 41); a field that no longer exists shows its removal instead of
+  // an empty "now". One comparison open at a time keeps the drawer scannable.
+  const toggleDiff = (row: HistoryRow) => {
+    if (diffFor === row.id) {
+      setDiffFor(null);
+      setDiff(null);
+      return;
+    }
     const target = existing;
     if (!target) return;
     return guardedReveal(
       async () => {
-        const data = await api<HistorySnapshot>(
+        const snapshot = await api<HistorySnapshot>(
           "GET",
-          `/api/admin/items/${encodeURIComponent(target)}/history/${id}/reveal`,
+          `/api/admin/items/${encodeURIComponent(target)}/history/${row.id}/reveal`,
         );
-        setSnapshot({ name: data.name, value: data.value });
+        // a compare before the item loads would read "now" as removed: refuse
+        if (!item) throw new Error("the item has not loaded yet");
+        // null only when the field is genuinely gone from the live item
+        const after = item.fields.some((f) => f.name === row.name)
+          ? await readLiveValue(row.name)
+          : null;
+        setDiff({ before: snapshot.value, after });
+        setDiffFor(row.id);
       },
-      () => setSnapshot(null),
+      () => {
+        setDiff(null);
+        setDiffFor(null);
+      },
     );
   };
 
@@ -649,7 +726,9 @@ function ItemDrawer({
       return next;
     });
     setHistory(null);
-    setSnapshot(null);
+    setActivity(null);
+    setDiffFor(null);
+    setDiff(null);
     setHistoryCursor(null);
     setFieldRename(null);
     onChanged?.();
@@ -840,48 +919,81 @@ function ItemDrawer({
           </div>
         ))}
         <div className="row">
-          <input
-            placeholder="new field name (UPPER_SNAKE)"
-            aria-label="New field name"
-            onKeyDown={(event) => {
-              if (event.key !== "Enter") return;
-              event.preventDefault();
-              const value = event.currentTarget.value.trim();
-              if (value) {
-                noteField(value);
-                event.currentTarget.value = "";
-              }
-            }}
-          />
-          <span className="muted">Press Enter to add</span>
+          <label className="new-field">
+            <span className="label-text">Add a field</span>
+            <input
+              placeholder="UPPER_SNAKE"
+              onKeyDown={(event) => {
+                if (event.key !== "Enter") return;
+                event.preventDefault();
+                const value = event.currentTarget.value.trim();
+                if (value) {
+                  noteField(value);
+                  event.currentTarget.value = "";
+                }
+              }}
+            />
+            <span className="hint">Press Enter to add</span>
+          </label>
         </div>
       </fieldset>
       {history ? (
-        <div className="panel stack">
+        <div className="panel stack history-panel">
           <span className="group-label">History</span>
-          {history.length === 0 ? (
-            <p className="muted">No prior values yet.</p>
-          ) : (
-            <ul className="list">
-              {history.map((row) => (
-                <li key={row.id} className="row">
-                  <span className="mono">{historyLabel(row)}</span>
-                  <span className="row-end" />
-                  <Button
-                    label="Reveal"
-                    variant="ghost"
-                    onClick={() => void revealSnapshot(row.id)}
-                    disabled={revealing}
-                  />
-                </li>
-              ))}
+          {/* the item's write activity, newest first: creation counts too, so
+              the panel is never a bare "nothing happened" for a real item */}
+          {activityRows.length > 0 ? (
+            <ul className="list history-activity">
+              {activityRows.map((row) => (
+                  <li key={row.id} className="row">
+                    <EventTime iso={row.ts} />
+                    <span className="history-action">{historyActionLabel(row.action)}</span>
+                  </li>
+                ))}
             </ul>
-          )}
-          {snapshot ? (
-            <code className="secret-value">
-              {snapshot.name} = {snapshot.value}
-            </code>
           ) : null}
+          {history.length === 0 ? (
+            <p className="muted">No previous field values — they appear when a value changes.</p>
+          ) : (
+            <>
+              <span className="group-label">Previous values</span>
+              <ul className="list">
+                {history.map((row) => (
+                  <li key={row.id} className="history-snapshot">
+                    <div className="row">
+                      <span className="mono">{row.name}</span>
+                      <EventTime iso={row.superseded_at} />
+                      <span className="row-end" />
+                      <Button
+                        label={diffFor === row.id ? "Hide diff" : "Compare"}
+                        variant="ghost"
+                        onClick={() => void toggleDiff(row)}
+                        disabled={revealing}
+                      />
+                    </div>
+                    {diffFor === row.id && diff ? (
+                      <div className="diff" aria-label="The value then versus now">
+                        {diffRows.map((line, index) => (
+                          <div key={index} className={`diff-line ${line.kind}`}>
+                            <span className="diff-sign" aria-hidden="true">
+                              {diffSign(line.kind)}
+                            </span>
+                            <code>{line.text}</code>
+                          </div>
+                        ))}
+                        {diff.after === null ? (
+                          <p className="diff-note">This field no longer exists.</p>
+                        ) : null}
+                        {diffRows.length === 0 ? (
+                          <p className="diff-note">No textual change.</p>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
           {historyCursor ? (
             <div className="row">
               <Button

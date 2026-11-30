@@ -119,6 +119,13 @@ tile with a mono letter is retired.
   second primary button. Below 1024px the rail is one row of equal cells.
 - **Audit detail** expands behind a keyboard-reachable row toggle into
   `key=value` rows.
+- **Item history** (drawer) is a timeline, not a bare snapshot list: the item's
+  write activity from the audit trail (newest first — creation counts, so an
+  item that was only ever created still has a history) plus the superseded
+  field values. Each previous value has a **Compare** diff against the live
+  one (`−` old / `+` now, an exact line LCS; a removed field says so). Times
+  are wall-clock `EventTime`, never raw ISO. Both reads stay session-only
+  (rev 41). Reads (reveal/list) are not activity.
 - **Stats** sit in a labelled grid (`dl.stats`), counts in tabular numerals.
 - **Time cells** show the operator's wall clock (`HH:MM:SS` today,
   `MM-DD HH:MM:SS` otherwise, older rows dimmed) with the raw UTC in the

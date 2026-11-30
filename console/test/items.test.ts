@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  diffLines,
   emptyForm,
   fieldDisplay,
   formFromItem,
-  historyLabel,
+  HISTORY_ACTIONS,
+  historyActionLabel,
   itemEditBody,
 } from "../src/items.ts";
 import { MASK } from "../src/plain.ts";
@@ -59,9 +61,37 @@ test("formFromItem marks secrets untouched and keeps plain values", () => {
   ]);
 });
 
-test("historyLabel shows name and timestamp only", () => {
-  assert.equal(
-    historyLabel({ name: "TOKEN", superseded_at: "2026-11-18T10:00:00+00:00" }),
-    "TOKEN · 2026-11-18T10:00:00+00:00",
-  );
+test("historyActionLabel names every write, and reads never enter the history", () => {
+  assert.equal(historyActionLabel("create"), "Created");
+  assert.equal(historyActionLabel("put"), "Updated");
+  assert.equal(historyActionLabel("patch"), "Updated");
+  assert.equal(historyActionLabel("field.rename"), "Field renamed");
+  assert.equal(historyActionLabel("restore"), "Restored");
+  assert.equal(historyActionLabel("purge"), "Purged permanently");
+  // an unknown/new action is still shown, verbatim
+  assert.equal(historyActionLabel("something.new"), "something.new");
+  assert.ok(HISTORY_ACTIONS.has("create") && HISTORY_ACTIONS.has("field.rename"));
+  assert.ok(!HISTORY_ACTIONS.has("reveal") && !HISTORY_ACTIONS.has("history") && !HISTORY_ACTIONS.has("list"));
+});
+
+test("diffLines marks removed, added and unchanged lines", () => {
+  // a single-line secret change is one − and one +
+  assert.deepEqual(diffLines("cu-test-old", "cu-test-new"), [
+    { kind: "del", text: "cu-test-old" },
+    { kind: "add", text: "cu-test-new" },
+  ]);
+  // multi-line values keep the shared lines in place
+  assert.deepEqual(diffLines("a\nb\nc", "a\nB\nc"), [
+    { kind: "same", text: "a" },
+    { kind: "del", text: "b" },
+    { kind: "add", text: "B" },
+    { kind: "same", text: "c" },
+  ]);
+  // an emptied field is all removals; a new value is all additions
+  assert.deepEqual(diffLines("a\nb", ""), [
+    { kind: "del", text: "a" },
+    { kind: "del", text: "b" },
+  ]);
+  assert.deepEqual(diffLines("", "a"), [{ kind: "add", text: "a" }]);
+  assert.deepEqual(diffLines("", ""), []);
 });

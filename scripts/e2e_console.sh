@@ -921,7 +921,7 @@ ok(RESTORE === 200, `restore undeletes the item (status ${RESTORE})`);
       .map((el) => el.textContent.trim())
       .filter((n) => /^[A-Z][A-Z0-9_]*$/.test(n)));
   const hasRenameInput = () => page.evaluate(() =>
-    [...document.querySelectorAll(".drawer input")].some(
+    [...document.querySelectorAll(".drawer .panel input")].some(
       (i) => i.closest("label")?.textContent.startsWith("New field name")));
   const drawerRevision = () => page.evaluate(() =>
     Number((document.querySelector(".drawer-kicker")?.textContent || "").replace(/\D+/g, "")));
@@ -940,7 +940,7 @@ ok(RESTORE === 200, `restore undeletes the item (status ${RESTORE})`);
   };
   const fillFieldRename = async (to) => {
     await page.evaluate(({ to }) => {
-      const input = [...document.querySelectorAll(".drawer input")].find(
+      const input = [...document.querySelectorAll(".drawer .panel input")].find(
         (i) => i.closest("label")?.textContent.startsWith("New field name"));
       if (!input) throw new Error("the field rename input is not open");
       const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
@@ -1087,6 +1087,108 @@ ok(RESTORE === 200, `restore undeletes the item (status ${RESTORE})`);
     "the audit filter lists field.rename",
   );
 }
+
+// 6e. history: the item's write activity (retroactive — creation counts) plus
+// a then/now diff for every superseded value. Operator reports: 「the history
+// feature is broken — always No prior values yet」 and 「can we use a diff view
+// for history records?」. Own probe item: this section edits values.
+await page.evaluate(async ({ secret }) => {
+  const token = (await (await fetch("/api/auth/status")).json()).csrf_token;
+  const res = await fetch("/api/admin/items", {
+    method: "POST", credentials: "same-origin",
+    headers: { "content-type": "application/json", "x-csrf-token": token },
+    body: JSON.stringify({ name: "cu-test-history-probe", notes: "n", fields: [
+      { name: "REGION", secret: false, value: "eu" },
+      // NOT "TOKEN" (nor anything containing it, e.g. HIST_TOKEN — the search
+      // is a substring match): §10f expects exactly one TOKEN match (ITEM)
+      { name: "HISTKEY", secret: true, value: secret },
+    ]}),
+  });
+  if (res.status !== 201) throw new Error(`history probe create: ${res.status}`);
+}, { secret: SECRET_VALUE });
+await page.goto(`${BASE}/items`);
+await until(() => page.evaluate(() => [...document.querySelectorAll("tbody tr")].some((r) => r.textContent.includes("cu-test-history-probe"))), "the history probe row");
+const histOpen = async () => {
+  await page.evaluate(() => {
+    const row = [...document.querySelectorAll("tbody tr")].find((r) => r.textContent.includes("cu-test-history-probe"));
+    [...row.querySelectorAll("button")].find((b) => /^Open$/.test(b.textContent)).click();
+  });
+  await until(() => page.evaluate(() => /revision \d+/.test(document.querySelector(".drawer")?.textContent || "")), "the history probe item loaded");
+  await clickWhenReady("^History$", ".drawer", "the history toggle");
+  await until(() => page.evaluate(() => !!document.querySelector(".history-panel")), "the history panel");
+};
+const historyText = () => page.evaluate(() => document.querySelector(".history-panel")?.textContent.replace(/\s+/g, " ").trim() ?? "");
+// address a field by NAME, never by position: the server lists fields ordered
+const editValue = async (field, value) => {
+  await page.evaluate(({ field, value }) => {
+    const panel = [...document.querySelectorAll(".drawer .panel")]
+      .find((p) => p.querySelector(".cell-main")?.textContent.trim() === field);
+    if (!panel) throw new Error(`no field panel named ${field}`);
+    const input = [...panel.querySelectorAll("label")].find((l) => l.textContent.startsWith("Value"))?.querySelector("input");
+    if (!input) throw new Error(`no value input on ${field}`);
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }, { field, value });
+};
+const diffLinesNow = () => page.evaluate(() => [...document.querySelectorAll(".diff-line")].map((l) => `${l.className}:${l.textContent}`));
+await histOpen();
+ok((await historyText()).includes("Created"), "a never-edited item still has a history: its creation");
+await editValue("REGION", "eu-west");
+await clickWhenReady("^Save$", ".drawer", "save the value change");
+await until(() => page.evaluate(() => !document.querySelector(".drawer")), "the drawer closes after save");
+await histOpen();
+const afterEdit = await historyText();
+ok(afterEdit.includes("Updated") && afterEdit.includes("Previous values") && afterEdit.includes("REGION"), "an edit adds an activity entry and a previous value");
+await clickWhenReady("^Compare$", ".history-panel", "compare the superseded value");
+await until(() => page.evaluate(() => document.querySelectorAll(".diff-line").length >= 2), "the diff renders");
+const diff = await diffLinesNow();
+// exact lines: "eu" is a substring of "eu-west", so includes() would pass even
+// if the two sides were swapped
+ok(diff.includes("diff-line del:−eu") && diff.includes("diff-line add:+eu-west"), `the diff shows the superseded and the live value (${JSON.stringify(diff)})`);
+// the secret path: change HIST_TOKEN, compare its sealed previous value with the live one
+await editValue("HISTKEY", "cu-test-history-v2");
+await clickWhenReady("^Save$", ".drawer", "save the secret change");
+await until(() => page.evaluate(() => !document.querySelector(".drawer")), "the drawer closes after the secret save");
+await histOpen();
+// scope by the row's field name: two snapshots means two Compare buttons, and
+// the first is not necessarily the one under test
+await page.evaluate(() => {
+  const li = [...document.querySelectorAll(".history-panel li")].find((x) => x.textContent.includes("HISTKEY"));
+  const b = [...(li?.querySelectorAll("button") ?? [])].find((x) => /^Compare$/.test(x.textContent));
+  if (!b) throw new Error("no Compare button on the HISTKEY snapshot");
+  b.click();
+});
+await until(() => page.evaluate(() => document.querySelectorAll(".diff-line").length >= 2), "the secret diff renders");
+const secretDiff = await diffLinesNow();
+ok(secretDiff.includes("diff-line del:−cu-test-console-secret-42") && secretDiff.includes("diff-line add:+cu-test-history-v2"), `the sealed snapshot diffs against the live secret (${secretDiff.map((l) => l.split(":")[0]).join(", ")})`);
+// the toggle closes again
+await clickWhenReady("^Hide diff$", ".history-panel", "hide the diff");
+ok((await diffLinesNow()).length === 0, "Hide diff closes the comparison");
+// the add-field row (operator: 「this input or this row is extremly ugly」):
+// a real label and a reserved hint slot, the input spanning the field's width
+ok(await page.evaluate(() => {
+  const label = [...document.querySelectorAll(".drawer label")].find((l) => l.textContent.startsWith("Add a field"));
+  if (!label) return false;
+  const input = label.querySelector("input");
+  if (!input) return false;
+  return !!label.querySelector(".hint") && Math.abs(input.getBoundingClientRect().width - label.getBoundingClientRect().width) < 2;
+}), "the add-field row is a labelled full-width field with its own hint slot");
+// a removed field: the diff says the field is gone instead of showing an
+// empty "now" side
+await page.evaluate(() => {
+  const panel = [...document.querySelectorAll(".drawer .panel")]
+    .find((p) => p.querySelector(".cell-main")?.textContent.trim() === "REGION");
+  [...panel.querySelectorAll("button")].find((b) => b.textContent.trim() === "Remove").click();
+});
+await clickWhenReady("^Save$", ".drawer", "save the field removal");
+await until(() => page.evaluate(() => !document.querySelector(".drawer")), "the drawer closes after the removal");
+await histOpen();
+await page.evaluate(() => {
+  const li = [...document.querySelectorAll(".history-panel li")].find((x) => x.textContent.includes("REGION"));
+  [...(li?.querySelectorAll("button") ?? [])].find((b) => /^Compare$/.test(b.textContent))?.click();
+});
+await until(() => page.evaluate(() => !!document.querySelector(".diff-note")), "the removed-field note");
+ok((await page.evaluate(() => document.querySelector(".diff-note")?.textContent || "")).includes("no longer exists"), "a removed field's diff says the field is gone");
 
 // 7. key mint: a header button opens the mint drawer (the console's modal
 // idiom); session only (rev 39); full-authority model (rev 38: label only)
