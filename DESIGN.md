@@ -87,10 +87,12 @@ identifiers truncate with `title`.
   row toggle.
 - **Stats** sit in a labelled grid (`dl.stats`), counts in tabular numerals.
 - **Login**: the Turnstile widget spans the form like every control
-  (`size: flexible`), renders only when Cloudflare needs a click
-  (`appearance: interaction-only`), and matches the console (light, English)
-  — never the stock 300×65 box between the password and the button. The
-  alternative sign-in routes are centred text actions under the primary button.
+  (`size: flexible`), stays visible (`appearance: always` — the operator asked
+  to see the human-verification step), and matches the console (light,
+  English) — never the stock 300×65 box in the browser's locale. A blocked
+  script or a Cloudflare error becomes a visible Notice with a retry, never a
+  silent form. The alternative sign-in routes are centred text actions under
+  the primary button.
 
 ## Rules
 

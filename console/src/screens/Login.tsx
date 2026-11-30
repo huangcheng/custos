@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, setCsrf, setCsrf as rememberCsrf } from "../api";
 import { Button, Notice, TextField } from "../components/Field";
 import { LoginInputError, loginPayload, setupPayload } from "../login";
@@ -22,7 +22,9 @@ type TurnstileWindow = Window & {
         sitekey: string;
         callback: (token: string) => void;
         "expired-callback"?: () => void;
-        "error-callback"?: () => void;
+        "error-callback"?: (code?: unknown) => void;
+        "before-interactive-callback"?: () => void;
+        "after-interactive-callback"?: () => void;
         size?: "normal" | "flexible" | "compact";
         execution?: "render" | "execute";
         appearance?: "always" | "execute" | "interaction-only";
@@ -35,40 +37,160 @@ type TurnstileWindow = Window & {
 
 // Cloudflare's script is injected only when a sitekey is configured: an
 // unconfigured deployment never phones home to a third party (§5).
+// Cloudflare's challenge can be slow (10-30s) or stall on VPN/datacenter
+// exits. Past this many milliseconds without a token the form says so (as a
+// warning, not a failure) and offers a retry; the notice clears itself once a
+// token lands. Only the non-interactive "Verifying…" state is timed — a human
+// ticking a checkbox suspends the watchdog (before-interactive-callback).
+const STALL_TIMEOUT_MS = 20000;
+type TurnstileFailure = null | "load" | "verify" | "stall";
+
+function turnstileFailureText(failure: TurnstileFailure, errorCode: string): string {
+  switch (failure) {
+    case "load":
+      return "Could not load the human-verification widget (challenges.cloudflare.com). Check your network or content blocker, then retry.";
+    case "stall":
+      return `Still verifying after ${STALL_TIMEOUT_MS / 1000} seconds — Cloudflare’s check can be slow or stall on VPN/datacenter networks. Retry, or switch network.`;
+    case "verify":
+      return `Human verification failed${errorCode ? ` (${errorCode})` : ""}. Retry.`;
+    default:
+      return "";
+  }
+}
+
+// The api.js script is appended at most once per page: a retry must not stack
+// scripts whose late onload would render into detached nodes.
+let turnstileLoader: Promise<void> | null = null;
+function loadTurnstile(): Promise<void> {
+  if ((window as TurnstileWindow).turnstile) return Promise.resolve();
+  if (!turnstileLoader) {
+    turnstileLoader = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js";
+      script.async = true;
+      script.onerror = () => {
+        turnstileLoader = null;
+        reject(new Error("turnstile script failed to load"));
+      };
+      script.onload = () => {
+        if ((window as TurnstileWindow).turnstile) resolve();
+        else {
+          // a proxy answering 200 with HTML, a captive portal, an extension
+          // that strips the script: loaded, but no API
+          turnstileLoader = null;
+          reject(new Error("turnstile script loaded without the API"));
+        }
+      };
+      document.head.append(script);
+    });
+  }
+  return turnstileLoader;
+}
+
 function useTurnstile(sitekey: string | null) {
   const [token, setToken] = useState("");
   const observers = useRef<ResizeObserver | null>(null);
+  // Why the widget is not producing a token: the script never loaded (blocked
+  // network, content blocker, a proxy answering 200 with HTML, a blackholed
+  // connection), Cloudflare reported an error, or the challenge stalled.
+  // Surfaced so the operator sees the cause instead of a silent "token
+  // required" on submit.
+  const [failure, setFailure] = useState<TurnstileFailure>(null);
+  const [errorCode, setErrorCode] = useState("");
+  const stallTimer = useRef<number | null>(null);
+  // read by the watchdog without subscribing to token state
+  const tokenRef = useRef("");
+  const mounted = useRef(true);
+  const clearStall = useCallback(() => {
+    if (stallTimer.current !== null) {
+      window.clearTimeout(stallTimer.current);
+      stallTimer.current = null;
+    }
+  }, []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      // the script's onload / the widget's callbacks can still fire after the
+      // screen unmounts (login succeeded mid-challenge): nothing may arm a
+      // timer or set state afterwards
+      mounted.current = false;
+      clearStall();
+      observers.current?.disconnect();
+      observers.current = null;
+    };
+  }, [clearStall]);
+  const armStall = useCallback(() => {
+    if (!mounted.current) return;
+    clearStall();
+    stallTimer.current = window.setTimeout(() => {
+      stallTimer.current = null;
+      if (mounted.current && !tokenRef.current) setFailure("stall");
+    }, STALL_TIMEOUT_MS);
+  }, [clearStall]);
   const attach = useCallback(
     (node: HTMLDivElement | null) => {
       if (!node || !sitekey) return;
       const w = window as TurnstileWindow;
       const render = () => {
-        if (!w.turnstile) return;
-        node.replaceChildren();
-        // The stock widget is a 300×65 box in the browser's locale. The
-        // console is English and its form is always light, so the widget
-        // matches both; it spans the form like every other control and stays
-        // out of the flow until Cloudflare actually needs a click — the
-        // "Verifying…" spinner never sits between the password and the button.
-        w.turnstile.render(node, {
-          sitekey,
-          callback: setToken,
-          // a response lives ~5 minutes and this form can outlive it (password,
-          // then a TOTP code): never keep a dead token that the server would
-          // reject — a rejected submit costs a lockout row on valid credentials
-          "expired-callback": () => setToken(""),
-          "error-callback": () => setToken(""),
-          size: "flexible",
-          appearance: "interaction-only",
-          theme: "light",
-          language: "en",
-        });
-        // interaction-only keeps the widget at zero height until Cloudflare
-        // needs a click. The host mirrors that state on itself so the submit
-        // button can sit 16px below the last field normally, and only take
-        // extra room when a challenge is actually on screen (the widget is
-        // never hidden — hiding a Turnstile container risks the "inconsistent
-        // visibility" error when it later needs to show a challenge).
+        // a late script load after the container was remounted: nothing to do
+        if (!mounted.current || !node.isConnected || !w.turnstile) return;
+        try {
+          node.replaceChildren();
+          // The stock widget is a 300×65 box in the browser's locale. The
+          // console is English and its form is always light, so the widget
+          // matches both and spans the form like every other control. It is
+          // visible on purpose (appearance "always"): the operator asked to
+          // see the human-verification step, and a silent widget reads as "off".
+          setFailure(null);
+          setErrorCode("");
+          w.turnstile.render(node, {
+            sitekey,
+            callback: (t) => {
+              clearStall();
+              tokenRef.current = t;
+              setFailure(null);
+              setErrorCode("");
+              setToken(t);
+            },
+            // a response lives ~5 minutes and this form can outlive it (password,
+            // then a TOTP code): never keep a dead token that the server would
+            // reject — a rejected submit costs a lockout row on valid credentials.
+            // The re-verification can stall like the first run, so re-arm.
+            "expired-callback": () => {
+              tokenRef.current = "";
+              setToken("");
+              armStall();
+            },
+            "error-callback": (code?: unknown) => {
+              clearStall();
+              tokenRef.current = "";
+              setToken("");
+              setFailure("verify");
+              setErrorCode(code === undefined ? "" : String(code));
+            },
+            // a checkbox waiting for a human is not a stall: suspend the
+            // watchdog while the operator can act, re-arm once they have
+            "before-interactive-callback": clearStall,
+            "after-interactive-callback": armStall,
+            size: "flexible",
+            appearance: "always",
+            theme: "light",
+            language: "en",
+          });
+          armStall();
+        } catch (err) {
+          // a throwing render (bad sitekey, zero-size container) must not
+          // escape the ref callback and leave the form silently dead
+          console.error("turnstile render failed", err);
+          clearStall();
+          setFailure("verify");
+          setErrorCode("widget could not start");
+          return;
+        }
+        // The host mirrors its own height: the submit button sits 12px under a
+        // visible widget (the widget is never hidden — hiding a Turnstile
+        // container risks the "inconsistent visibility" error when it later
+        // needs to show a challenge).
         const sync = () => {
           node.classList.toggle("challenging", node.getBoundingClientRect().height > 0);
         };
@@ -81,23 +203,33 @@ function useTurnstile(sitekey: string | null) {
         render();
         return;
       }
-      const script = document.createElement("script");
-      script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js";
-      script.async = true;
-      script.onload = render;
-      document.head.append(script);
+      // a hanging load (blackholed connection) fires neither onload nor
+      // onerror: the watchdog is armed before the script is requested so the
+      // form still explains itself
+      armStall();
+      loadTurnstile()
+        .then(() => render())
+        .catch(() => {
+          if (!mounted.current) return;
+          clearStall();
+          setFailure("load");
+        });
     },
-    [sitekey],
+    [sitekey, armStall, clearStall],
   );
   // A widget response is single-use. Bumping `epoch` remounts the container,
   // which re-invokes the ref callback and renders a fresh widget — clearing
   // state alone would leave the spent token gone with no widget to replace it.
   const [epoch, setEpoch] = useState(0);
   const reset = useCallback(() => {
+    clearStall();
+    tokenRef.current = "";
     setToken("");
+    setFailure(null);
+    setErrorCode("");
     setEpoch((prev) => prev + 1);
-  }, []);
-  return { token, attach, reset, epoch };
+  }, [clearStall]);
+  return { token, attach, reset, epoch, failure, errorCode };
 }
 
 export function Login({ status, onAuthenticated }: Props) {
@@ -241,8 +373,19 @@ export function Login({ status, onAuthenticated }: Props) {
   // One mount point for the widget: the code step for TOTP, the credentials
   // step for password-only and passkey logins (assert/verify also needs the
   // token). Both branches render this same element, so they cannot drift.
+  // A blocked script or a Cloudflare error gets a visible notice with a retry —
+  // never a silent form that cannot sign in.
+  const turnstileNotice = turnstile.failure ? (
+    <Notice kind={turnstile.failure === "stall" ? "warn" : "error"}>
+{turnstileFailureText(turnstile.failure, turnstile.errorCode)}{" "}
+      <Button label="Retry verification" variant="ghost" onClick={turnstile.reset} />
+    </Notice>
+  ) : null;
   const turnstileHost = status.turnstile_sitekey ? (
-    <div key={turnstile.epoch} ref={turnstile.attach} className="turnstile-host" />
+    <>
+      {turnstileNotice}
+      <div key={turnstile.epoch} ref={turnstile.attach} className="turnstile-host" />
+    </>
   ) : null;
 
   return (
