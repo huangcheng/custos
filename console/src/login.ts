@@ -47,3 +47,14 @@ export function setupPayload(
 ): Record<string, string> {
   return { username, password, setup_code: setupCode };
 }
+
+/** The server's Turnstile replies describe its own check ("turnstile token
+ *  required", "… invalid", "… verification failed"), not what the operator
+ *  should do. Matched by the closed error code only — other server errors
+ *  also say "verification failed" (passkey registration) and keep their text. */
+export function serverErrorMessage(err: { code: string; message: string }): string {
+  if (err.code === "turnstile_failed") {
+    return "Human verification is not complete. Finish the check, then sign in again.";
+  }
+  return err.message;
+}

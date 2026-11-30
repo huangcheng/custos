@@ -5,6 +5,7 @@ import {
   deviceCodeFromHash,
   loginPayload,
   displayTransferCode,
+  serverErrorMessage,
   setupPayload,
 } from "../src/login.ts";
 
@@ -55,4 +56,20 @@ test("setupPayload names the setup code field", () => {
     password: "cu-test-password-12ch",
     setup_code: "sc",
   });
+});
+
+test("serverErrorMessage rewords every Turnstile rejection by code, and only those", () => {
+  const expected = "Human verification is not complete. Finish the check, then sign in again.";
+  for (const message of [
+    "turnstile token required",
+    "turnstile token invalid",
+    "turnstile verification failed",
+  ]) {
+    assert.equal(serverErrorMessage({ code: "turnstile_failed", message }), expected);
+  }
+  // a different failure that merely sounds similar keeps its own text
+  assert.equal(
+    serverErrorMessage({ code: "invalid", message: "registration verification failed" }),
+    "registration verification failed",
+  );
 });

@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, setCsrf, setCsrf as rememberCsrf } from "../api";
 import { Button, Notice, TextField } from "../components/Field";
 import { IconPasskey } from "../components/icons";
-import { LoginInputError, loginPayload, setupPayload } from "../login";
+import { LoginInputError, loginPayload, serverErrorMessage, setupPayload } from "../login";
 import type { AuthStatus } from "../types";
 import {
   decodeRequestOptions,
@@ -248,8 +248,25 @@ export function Login({ status, onAuthenticated }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const turnstile = useTurnstile(status.turnstile_sitekey);
+  // Every POST in this form (login, passkey assert/verify) must carry a widget
+  // response when a sitekey is configured. The widget is mounted on the code
+  // step and on the credentials step whenever that step can POST (password-only
+  // or passkey sign-in). One predicate feeds both the gate and the JSX so they
+  // cannot drift into "disabled with nothing to solve".
+  const widgetOnCredentialsStep = !setup && (!status.totp_required || status.passkey_available);
+  const widgetMounted = step === "code" || widgetOnCredentialsStep;
+  // The TOTP credentials step's button is a client-side "Continue" that POSTs
+  // nothing and resets the widget: it must not wait for (and waste) a token.
+  const advancing = !setup && status.totp_required && step === "credentials";
+  // any POST (login, passkey assert/verify) without a widget response is refused
+  const widgetResponseMissing = Boolean(status.turnstile_sitekey) && widgetMounted && !turnstile.token;
+  // only the submit button gets the Continue exemption; the passkey button POSTs
+  const gated = widgetResponseMissing && !advancing;
 
   const submit = useCallback(async () => {
+    // Enter submits the form even with a disabled default button: the gate must
+    // hold here too, or a token-less POST answers "turnstile token required"
+    if (gated) return;
     if (!setup && status.totp_required && step === "credentials") {
       if (!username.trim() || !password) {
         setError("Enter your username and password first.");
@@ -292,7 +309,7 @@ export function Login({ status, onAuthenticated }: Props) {
       await onAuthenticated();
     } catch (err) {
       if (err instanceof LoginInputError) setError(err.message);
-      else if (err instanceof ApiError) setError(err.message);
+      else if (err instanceof ApiError) setError(serverErrorMessage(err));
       else setError("login failed");
       // a rejected TOTP code can never become valid (window passed): clear
       // it so a second Enter cannot burn another lockout row on a stale value
@@ -315,6 +332,7 @@ export function Login({ status, onAuthenticated }: Props) {
     turnstile.token,
     turnstile.reset,
     onAuthenticated,
+    gated,
   ]);
 
   const passkey = useCallback(async () => {
@@ -344,7 +362,7 @@ export function Login({ status, onAuthenticated }: Props) {
       rememberCsrf(data.csrf_token);
       await onAuthenticated();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "passkey login failed");
+      setError(err instanceof ApiError ? serverErrorMessage(err) : "passkey login failed");
       // the widget response is single-use and the server checks it on
       // assert/verify: drop the spent token so a retry has a fresh one
       turnstile.reset();
@@ -371,14 +389,14 @@ export function Login({ status, onAuthenticated }: Props) {
     submitLabel = "Continue";
   }
 
-  // One mount point for the widget: the code step for TOTP, the credentials
-  // step for password-only and passkey logins (assert/verify also needs the
-  // token). Both branches render this same element, so they cannot drift.
-  // A blocked script or a Cloudflare error gets a visible notice with a retry —
-  // never a silent form that cannot sign in.
+  // the widget mounts wherever a POST can originate: the code step for TOTP,
+  // the credentials step for password-only and passkey logins (assert/verify
+  // also needs the token). Both branches render this same element, so they
+  // cannot drift. A blocked script or a Cloudflare error gets a visible notice
+  // with a retry — never a silent form that cannot sign in.
   const turnstileNotice = turnstile.failure ? (
     <Notice kind={turnstile.failure === "stall" ? "warn" : "error"}>
-{turnstileFailureText(turnstile.failure, turnstile.errorCode)}{" "}
+      {turnstileFailureText(turnstile.failure, turnstile.errorCode)}{" "}
       <Button label="Retry verification" variant="ghost" onClick={turnstile.reset} />
     </Notice>
   ) : null;
@@ -388,6 +406,12 @@ export function Login({ status, onAuthenticated }: Props) {
       <div key={turnstile.epoch} ref={turnstile.attach} className="turnstile-host" />
     </>
   ) : null;
+  // why the submit is disabled: the human-verification check is still running
+  // (a failure shows its own notice instead). One element for both steps.
+  const turnstileWaiting =
+    gated && !turnstile.failure ? (
+      <p className="auth-waiting" role="status">Verifying you are human…</p>
+    ) : null;
 
   return (
     <div className="auth">
@@ -441,7 +465,8 @@ export function Login({ status, onAuthenticated }: Props) {
               />
               <div className="auth-submit">
                 {turnstileHost}
-                <Button label="Sign in" variant="primary" type="submit" disabled={busy} />
+                <Button label="Sign in" variant="primary" type="submit" disabled={busy || gated} />
+                {turnstileWaiting}
               </div>
               <div className="row auth-secondary">
                 <button
@@ -516,15 +541,16 @@ export function Login({ status, onAuthenticated }: Props) {
               {/* the widget mounts wherever a POST can originate: the code
                   step for TOTP, the credentials step for password-only and
                   passkey logins (assert/verify also requires the token) */}
-              {!setup && (!status.totp_required || status.passkey_available) ? (
+              {widgetOnCredentialsStep ? (
                 <div className="auth-submit">
                   {turnstileHost}
                   <Button
                     label={submitLabel}
                     variant="primary"
                     type="submit"
-                    disabled={busy}
+                    disabled={busy || gated}
                   />
+                  {turnstileWaiting}
                 </div>
               ) : (
                 <Button
@@ -542,7 +568,11 @@ export function Login({ status, onAuthenticated }: Props) {
                       {/* the sibling idiom (Janus): a full-width outline button
                           with the passkey glyph, not a bare text link */}
                       <div className="auth-passkey">
-                        <Button label="Use passkey" onClick={() => void passkey()} disabled={busy}>
+                        <Button
+                          label="Use passkey"
+                          onClick={() => void passkey()}
+                          disabled={busy || widgetResponseMissing}
+                        >
                           <IconPasskey size={18} />
                         </Button>
                       </div>
