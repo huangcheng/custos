@@ -108,6 +108,14 @@ def mount_console(app: FastAPI, settings: object) -> None:
         "x-frame-options": "DENY",
         "permissions-policy": "camera=(), microphone=(), geolocation=()",
     }
+    # §3: HSTS only when configured — the shell is the one document every
+    # browser fetches, so the policy rides on it; a plain-HTTP deployment
+    # never sets it (0/unset), since the header is sticky for its max-age
+    hsts_max_age = getattr(settings, "hsts_max_age", 0)
+    if hsts_max_age > 0:
+        shell_headers["strict-transport-security"] = (
+            f"max-age={hsts_max_age}; includeSubDomains"
+        )
 
     assets = dist / "assets"
     if assets.is_dir():

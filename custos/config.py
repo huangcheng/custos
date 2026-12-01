@@ -51,6 +51,10 @@ class Settings:
     turnstile_secret: str | None = field(default=None, repr=False)
     turnstile_hostnames: tuple[str, ...] = ()
     webauthn_rp_id: str | None = None
+    # Strict-Transport-Security max-age for the console shell, in seconds.
+    # 0 (default) emits no header: a plain-HTTP dev stack or an IP deployment
+    # must never be locked into HTTPS by a sticky header it cannot serve.
+    hsts_max_age: int = 0
 
 
 def _get(env: Mapping[str, str], name: str) -> str | None:
@@ -243,6 +247,14 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     if retention_days < 7:
         raise ConfigError("CUSTOS_RETENTION_DAYS minimum is 7")
 
+    hsts_raw = _get(env, "CUSTOS_HSTS_MAX_AGE")
+    try:
+        hsts_max_age = int(hsts_raw) if hsts_raw is not None else 0
+    except ValueError as exc:
+        raise ConfigError("CUSTOS_HSTS_MAX_AGE must be an integer") from exc
+    if hsts_max_age < 0:
+        raise ConfigError("CUSTOS_HSTS_MAX_AGE cannot be negative (unset or 0 disables HSTS)")
+
     database_url = _paired(env, "CUSTOS_DATABASE_URL")
     if database_url is None:
         raise ConfigError("CUSTOS_DATABASE_URL (or _FILE) is required")
@@ -324,4 +336,5 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         turnstile_secret=turnstile_secret,
         turnstile_hostnames=turnstile_hostnames,
         webauthn_rp_id=webauthn_rp_id,
+        hsts_max_age=hsts_max_age,
     )

@@ -221,6 +221,19 @@ def test_retention_minimum() -> None:
     assert load_settings(env(CUSTOS_RETENTION_DAYS="7")).retention_days == 7
 
 
+def test_hsts_max_age_off_by_default_and_validated() -> None:
+    """rev 51: HSTS is opt-in — unset/0 emits nothing (a plain-HTTP dev stack
+    or an IP deployment must never be locked into HTTPS), a value sets it,
+    garbage and negatives are refused at startup."""
+    assert load_settings(env()).hsts_max_age == 0
+    assert load_settings(env(CUSTOS_HSTS_MAX_AGE="0")).hsts_max_age == 0
+    assert load_settings(env(CUSTOS_HSTS_MAX_AGE="86400")).hsts_max_age == 86400
+    with pytest.raises(ConfigError):
+        load_settings(env(CUSTOS_HSTS_MAX_AGE="-1"))
+    with pytest.raises(ConfigError):
+        load_settings(env(CUSTOS_HSTS_MAX_AGE="one year"))
+
+
 def test_insecure_cookie_requires_dev() -> None:
     with pytest.raises(ConfigError):
         load_settings(env(CUSTOS_INSECURE_COOKIE="1"))

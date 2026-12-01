@@ -180,3 +180,18 @@ def test_shell_headers_are_identical_on_every_url(dist, pg_db: str) -> None:
         assert nosniff == "nosniff"
         assert referrer == "no-referrer"
         assert "no-store" in cache
+
+
+def test_hsts_only_when_configured_and_on_every_shell_url(dist, pg_db: str) -> None:
+    """rev 51: Strict-Transport-Security rides the shell on all three paths
+    (route, index.html, fallback) only when CUSTOS_HSTS_MAX_AGE is set; the
+    default emits nothing — one host, one policy, carried by the one document
+    every browser fetches."""
+    with _client(dist, pg_db) as c:
+        for path in ("/", "/index.html", "/items"):
+            assert "strict-transport-security" not in c.get(path).headers
+    with _client(dist, pg_db, CUSTOS_HSTS_MAX_AGE="86400") as c:
+        seen = set()
+        for path in ("/", "/index.html", "/keys/deep/link"):
+            seen.add(c.get(path).headers.get("strict-transport-security"))
+        assert seen == {"max-age=86400; includeSubDomains"}
