@@ -18,6 +18,7 @@ import {
 } from "../keys";
 import { decodeCreateOptions, encodeAttestation, type PublicKeyCredentialCreationOptionsJSON } from "../webauthn";
 import { truncate } from "../plain";
+import { backupAgeLabel, backupStatus } from "../backup";
 import { EventTime } from "../components/EventTime";
 import { QrCode } from "../components/QrCode";
 import type {
@@ -885,6 +886,96 @@ function Tokens({ totpRequired }: { totpRequired: boolean }) {
   );
 }
 
+type BackupStamp = { ts: string; sha256: string; size: number; age_seconds: number };
+
+/** Backups: the host writes a stamp after each encrypted copy (§13, rev 52);
+ *  the app only reads it. One status word drives the card; a missing stamp is
+ *  a state ("No backup recorded"), not an error. */
+function BackupCard() {
+  const [state, setState] = useState<"idle" | "loading" | "ready" | "failed">("idle");
+  const [stamp, setStamp] = useState<BackupStamp | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [, setTick] = useState(0);
+  const load = useCallback(async () => {
+    setState("loading");
+    try {
+      const data = await api<{ stamp: BackupStamp | null }>("GET", "/api/admin/backup");
+      setStamp(data.stamp);
+      setError(null);
+      setState("ready");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "cannot read the backup stamp");
+      setState("failed");
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  // the verdict must not freeze at fetch time: a console left open on this
+  // tab re-derives the age from the stamp's timestamp every minute
+  useEffect(() => {
+    const id = setInterval(() => setTick((t) => t + 1), 60_000);
+    return () => clearInterval(id);
+  }, []);
+
+  const ageSeconds = stamp ? Math.max(0, (Date.now() - Date.parse(stamp.ts)) / 1000) : null;
+  const status = backupStatus(ageSeconds);
+  const ageLabel = backupAgeLabel(ageSeconds);
+
+  let body: ReactNode;
+  if (state === "failed") {
+    body = (
+      <div className="row">
+        <span className="muted">{error ?? "Cannot read the backup stamp."}</span>
+        <Button label="Retry" variant="ghost" onClick={() => void load()} />
+      </div>
+    );
+  } else if (state !== "ready") {
+    body = <p className="muted">Reading the backup stamp…</p>;
+  } else if (!stamp) {
+    body = (
+      <p className="muted">
+        No backup recorded. Install the host job (deploy/backup/README.md) — until then a lost
+        host means lost secrets.
+      </p>
+    );
+  } else {
+    body = (
+      <dl className="stats">
+        <div className="stat">
+          <dt>Last backup</dt>
+          <dd>
+            <span className={`status ${status}`}>{ageLabel}</span>
+          </dd>
+        </div>
+        <div className="stat">
+          <dt>Encrypted copy</dt>
+          <dd>
+            <span className="mono sha">{stamp.sha256}</span>
+          </dd>
+        </div>
+        <div className="stat">
+          <dt>Size</dt>
+          <dd>{(stamp.size / 1024 / 1024).toFixed(1)} MB</dd>
+        </div>
+      </dl>
+    );
+  }
+
+  return (
+    <div className="card">
+      <div className="card-head">
+        <h3 className="card-title">Backups</h3>
+        <p className="card-desc">
+          A nightly host job encrypts the database dump together with the keyring and pepper and
+          copies it off-box. The app only reads the stamp that job writes — it never backs itself up.
+        </p>
+      </div>
+      {body}
+    </div>
+  );
+}
+
 function Maintenance({ totpRequired }: { totpRequired: boolean }) {
   const [audit, setAudit] = useState<null | {
     versions: Record<string, Record<string, number>>;
@@ -961,6 +1052,7 @@ function Maintenance({ totpRequired }: { totpRequired: boolean }) {
   return (
     <div className="stack">
       {error ? <Notice kind="error">{error}</Notice> : null}
+      <BackupCard />
       <div className="card stack">
         <div className="card-head">
           <h3 className="card-title">Key versions</h3>

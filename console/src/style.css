@@ -868,6 +868,8 @@ select.page-size {
 .status.ok::before { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in oklch, var(--ok) 12%, transparent); }
 .status.fail { color: var(--danger); }
 .status.fail::before { background: var(--danger); box-shadow: 0 0 0 3px color-mix(in oklch, var(--danger) 12%, transparent); }
+.status.warn { color: var(--warn); }
+.status.warn::before { background: var(--warn); box-shadow: 0 0 0 3px color-mix(in oklch, var(--warn) 12%, transparent); }
 
 .secret {
   font-family: var(--mono);
@@ -956,6 +958,7 @@ tr.clickable { cursor: pointer; }
 .stat dd { margin: 0; font-size: 22px; font-weight: 620; letter-spacing: -0.03em; line-height: 1.1; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 /* an identifier is not a count: a mono value inside a stat cell reads as text */
 .stat dd .mono { font-size: 13px; font-weight: 500; letter-spacing: 0; }
+.stat dd .mono.sha { overflow-wrap: anywhere; }
 
 /* ---------- drawer / dialog ---------- */
 

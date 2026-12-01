@@ -574,4 +574,30 @@ docker exec "$PROJECT-db-1" psql -U custos -d custos -tAc \
   "SELECT count(*) FROM audit WHERE action='key.revoke';" \
   | grep -qv '^0$' || fail "key.revoke audit row"
 
+echo "== backup stamp endpoint (rev 52): null without a stamp, age with one, null when malformed"
+S=$(curl -s -m 10 -o /dev/null -w '%{http_code}' "$BASE/api/admin/backup")
+[ "$S" = "401" ] || fail "backup endpoint must require admin auth, got $S"
+B0=$(curl -fsS -m 10 "$BASE/api/admin/backup" -H "Authorization: Bearer $CO")
+printf '%s' "$B0" | grep -q '"stamp": *null' || fail "backup endpoint without a stamp must read null"
+TS=$(date -u +%Y%m%dT%H%M%SZ)
+SHA=$(python3 -c "print('a'*64)")
+docker exec -i "$PROJECT-app-1" sh -c "printf '{\"ts\":\"$TS\",\"sha256\":\"$SHA\",\"size\":1234}\n' > /var/lib/custos/backup-stamp.json"
+B1=$(curl -fsS -m 10 "$BASE/api/admin/backup" -H "Authorization: Bearer $CO")
+printf '%s' "$B1" | grep -q "\"sha256\": *\"$SHA\"" || fail "backup stamp sha not echoed"
+AGE=$(printf '%s' "$B1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["stamp"]["age_seconds"])')
+[ "$AGE" -ge 0 ] && [ "$AGE" -le 120 ] || fail "fresh stamp age must be ~0, got $AGE"
+# a stale stamp reports its real age (the console's warn/fail branches read it)
+OLD_TS=$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.UTC)-datetime.timedelta(hours=30)).strftime("%Y%m%dT%H%M%SZ"))')
+docker exec -i "$PROJECT-app-1" sh -c "printf '{\"ts\":\"$OLD_TS\",\"sha256\":\"$SHA\",\"size\":1234}\n' > /var/lib/custos/backup-stamp.json"
+AGE_OLD=$(curl -fsS -m 10 "$BASE/api/admin/backup" -H "Authorization: Bearer $CO" | python3 -c 'import json,sys; print(json.load(sys.stdin)["stamp"]["age_seconds"])')
+[ "$AGE_OLD" -ge 107000 ] && [ "$AGE_OLD" -le 109000 ] || fail "30h stamp age wrong: $AGE_OLD"
+# malformed in three shapes: not JSON, bad sha, bad size — all null, all 200
+for BAD in 'not json' "{\"ts\":\"$TS\",\"sha256\":\"zz\",\"size\":1234}" "{\"ts\":\"$TS\",\"sha256\":\"$SHA\",\"size\":0}"; do
+  docker exec -i "$PROJECT-app-1" sh -c "printf '%s\n' '$BAD' > /var/lib/custos/backup-stamp.json"
+  CODE=$(curl -s -m 10 -o "$RUN_DIR/backup-bad.json" -w '%{http_code}' "$BASE/api/admin/backup" -H "Authorization: Bearer $CO")
+  [ "$CODE" = "200" ] || fail "malformed stamp must stay 200, got $CODE"
+  grep -q '"stamp": *null' "$RUN_DIR/backup-bad.json" || fail "malformed stamp must read null"
+done
+docker exec -i "$PROJECT-app-1" sh -c 'rm -f /var/lib/custos/backup-stamp.json'
+
 echo "E2E PASS (log dir: $LOG_DIR)"

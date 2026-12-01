@@ -7,7 +7,9 @@ successful batch."""
 
 from __future__ import annotations
 
-from datetime import datetime
+import json
+import logging
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
@@ -35,6 +37,7 @@ from custos.retention import run_retention
 from custos.routes_agent import _json_body, _page_limit
 
 router = APIRouter(prefix="/api/admin")
+logger = logging.getLogger(__name__)
 
 
 async def _resolve_run_auth(
@@ -155,6 +158,48 @@ async def get_rekey_audit(
     """Plain admin auth, metadata only, not audited (§4 enumeration read)."""
     async with request.app.state.session_maker() as session:
         return await rekey_audit(session, request.app.state.vault)
+
+
+@router.get("/backup")
+async def get_backup(
+    request: Request, p: AdminPrincipal = Depends(require_admin)
+) -> dict[str, Any]:
+    """The host-written backup stamp (§13, rev 52): plain admin auth,
+    enumeration read — not audited. A missing or malformed stamp reads as
+    null, never a 500 — the console must be able to say "no backup recorded"
+    without an error. The age is computed here from the stamp's timestamp,
+    not trusted from it."""
+    path = request.app.state.settings.data_dir / "backup-stamp.json"
+    try:
+        text = path.read_text()
+    except FileNotFoundError:
+        # the documented normal state before the host job is installed
+        logger.debug("backup stamp absent")
+        return {"stamp": None}
+    except OSError as exc:
+        logger.warning("backup stamp unreadable: %s", type(exc).__name__)
+        return {"stamp": None}
+    stamp: dict[str, Any] | None = None
+    try:
+        raw = json.loads(text)
+        ts = datetime.strptime(raw["ts"], "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
+        sha = raw["sha256"]
+        size = raw["size"]
+        if not (
+            isinstance(sha, str)
+            and len(sha) == 64
+            and all(c in "0123456789abcdef" for c in sha)
+        ):
+            raise ValueError("sha256")
+        if not isinstance(size, int) or size <= 0:
+            raise ValueError("size")
+        age = max(0, int((datetime.now(UTC) - ts).total_seconds()))
+        stamp = {"ts": ts.isoformat(), "sha256": sha, "size": size, "age_seconds": age}
+    except (ValueError, KeyError, TypeError) as exc:
+        # the reason goes to the log (never the stamp's content), the console
+        # gets a plain null: "no backup recorded" is a state, not an error
+        logger.warning("backup stamp malformed: %s", type(exc).__name__)
+    return {"stamp": stamp}
 
 
 @router.post("/retention")

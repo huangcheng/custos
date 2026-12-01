@@ -1,0 +1,11 @@
+[Unit]
+Description=Custos nightly encrypted backup timer
+
+[Timer]
+# Off-peak, after the sibling services' own backup windows.
+OnCalendar=*-*-* 03:10:00
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,17 @@
+[Unit]
+Description=Custos nightly encrypted backup (dump + keyring + pepper)
+Documentation=file:/usr/local/lib/custos/README.md
+# The stack must be up; the script fails loudly if it is not.
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+Environment=CUSTOS_BACKUP_ENV=/etc/custos/backup.env
+ExecStart=/usr/local/lib/custos/custos-backup.sh
+# The journal is the alert channel: a non-zero exit shows as a failed unit.
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target

@@ -127,6 +127,8 @@ cat > "$DRIVER" <<'JSEOF'
 // Real-browser checks against the built console. Every assertion prints
 // CHECK <n>: <name> so a failure names itself.
 const BASE = __BASE__;
+const DOCKER = __DOCKER_BIN__;
+const APP_CONTAINER = __APP_CONTAINER__;
 const PW = "cu-test-console-password";
 const SECRET_VALUE = "cu-test-console-secret-42";
 const ITEM = "cu-test-console-item";
@@ -1986,6 +1988,52 @@ try {
   await clickWhenReady("Maintenance", ".settings-tabs", "the maintenance section");
   await until(() => page.evaluate(() => /Key versions/.test(document.body.textContent || "")), "the maintenance card");
   ok((await sectionState()).head === "Keys, integrity and retention", "the maintenance sub-page has its own header");
+  // the backup card (rev 52): the throwaway stack has no host stamp, so the
+  // card must say so — a state, not an error. Wait for its own fetch: the
+  // section's cards render before the stamp request resolves.
+  await until(() => page.evaluate(() => {
+    const card = [...document.querySelectorAll(".settings-content .card")]
+      .find((c) => c.querySelector(".card-title")?.textContent.trim() === "Backups");
+    return /No backup recorded|Last backup|Cannot read/.test(card?.textContent || "");
+  }), "the backup card settles");
+  const backups = await page.evaluate(() => {
+    const card = [...document.querySelectorAll(".settings-content .card")]
+      .find((c) => c.querySelector(".card-title")?.textContent.trim() === "Backups");
+    return { present: !!card, text: card?.textContent.replace(/\s+/g, " ").trim() ?? null };
+  });
+  ok(backups.present && /No backup recorded/.test(backups.text || ""), `the maintenance page shows the backup state (${(backups.text || "").slice(0, 90)})`);
+  // populated branch: the host stamp is a file only the host job writes, so
+  // the gate writes one itself (30 h old → warn) and remounts the card. The
+  // driver reaches docker by absolute path: ego's node env is sanitized.
+  const cp = await import("node:child_process");
+  const stampTs = new Date(Date.now() - 30 * 3600 * 1000).toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+  const stampSha = "ab".repeat(32);
+  try {
+    cp.execSync(`${DOCKER} exec -i ${APP_CONTAINER} sh -c "cat > /var/lib/custos/backup-stamp.json"`, {
+      input: JSON.stringify({ ts: stampTs, sha256: stampSha, size: 5 * 1024 * 1024 }) + "\n",
+    });
+    await clickWhenReady("^Account$", ".settings-tabs", "away from maintenance to remount the backup card");
+    await clickWhenReady("Maintenance", ".settings-tabs", "the maintenance section again");
+    await until(() => page.evaluate(() => /Last backup/.test(document.body.textContent || "")), "the populated backup card");
+    const populated = await page.evaluate(() => {
+      const card = [...document.querySelectorAll(".settings-content .card")]
+        .find((c) => c.querySelector(".card-title")?.textContent.trim() === "Backups");
+      const status = card?.querySelector(".stat dd .status");
+      return {
+        statusClass: status?.className ?? null,
+        statusText: status?.textContent.trim() ?? null,
+        shaText: card?.querySelector(".stat dd .mono.sha")?.textContent.trim() ?? null,
+        text: card?.textContent.replace(/\s+/g, " ").trim() ?? null,
+      };
+    });
+    ok(populated.statusClass === "status warn" && populated.statusText === "30 h ago", `a missed nightly run reads amber with its age (${populated.statusClass} / ${populated.statusText})`);
+    ok(populated.shaText === stampSha, "the encrypted copy shows the full sha, selectable for the off-box comparison");
+    ok(/5\.0 MB/.test(populated.text || ""), "the backup size reads in MB");
+  } finally {
+    // guaranteed even when an assertion throws: a preserved stack must not
+    // carry a stamp into the next run of the preserved driver
+    cp.execSync(`${DOCKER} exec ${APP_CONTAINER} rm -f /var/lib/custos/backup-stamp.json`);
+  }
   await clickWhenReady("^Account$", ".settings-tabs", "back to the account section");
   await until(() => page.evaluate(() => [...document.querySelectorAll("button")].some((b) => /Enable TOTP/.test(b.textContent))), "the account cards again");
   ok((await sectionState()).head === "Password, second factor and session", "the account section comes back with its header");
@@ -2374,10 +2422,17 @@ await space.finish({ keep: [] });
 console.log("CONSOLE E2E PASS");
 JSEOF
 
-python3 - "$DRIVER" "$BASE" <<'PYEOF'
+python3 - "$DRIVER" "$BASE" "$(command -v docker)" "$PROJECT-app-1" <<'PYEOF'
 import pathlib, sys
-path, base = pathlib.Path(sys.argv[1]), sys.argv[2]
-path.write_text(path.read_text().replace("__BASE__", repr(base)))
+path, base, docker_bin, app_container = (
+    pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4],
+)
+path.write_text(
+    path.read_text()
+    .replace("__BASE__", repr(base))
+    .replace("__DOCKER_BIN__", repr(docker_bin))
+    .replace("__APP_CONTAINER__", repr(app_container))
+)
 PYEOF
 
 # shellcheck disable=SC2086
