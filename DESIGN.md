@@ -117,7 +117,11 @@ tile with a mono letter is retired.
   the sign-in methods), then a section rail with icons left of its cards from
   1024px; the current section carries a tinted accent fill rather than a
   second primary button. Below 1024px the rail is one row of equal cells.
-- **Human verification card** (Settings › Account) is read-only: On/Off
+  **One rail section is one sub-page** (2026-12-01, asked twice): each section
+  opens with its own `.section-head` — mono kicker, a 19px title, one line of
+  scope — above only its own cards. Sign-in protection (the human-verification
+  card) is its own section, never a card buried in Account.
+- **Human verification card** (Settings › Sign-in protection) is read-only: On/Off
   mirrors `/api/auth/status`'s sitekey, "Rejected (24h)" counts the audit's
   `auth.failure` rows with `detail.reason === "turnstile"` (newest time in the
   cell), the widget's public sitekey is shown truncated, and a quiet

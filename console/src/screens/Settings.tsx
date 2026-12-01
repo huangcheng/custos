@@ -7,7 +7,7 @@ import { EmptyState } from "../components/EmptyState";
 import { usePagination } from "../usePagination";
 import { PageHeader } from "../components/PageHeader";
 import { Pagination } from "../components/Pagination";
-import { IconKeys, IconSettings, IconShield, type IconProps } from "../components/icons";
+import { IconKeys, IconSettings, IconShield, IconUser, type IconProps } from "../components/icons";
 import type { ComponentType, ReactNode } from "react";
 import {
   KeyFormError,
@@ -32,13 +32,50 @@ import type {
   VerifyResult,
 } from "../types";
 
-type Tab = "account" | "tokens" | "maintenance";
+type Tab = "account" | "protection" | "tokens" | "maintenance";
 
 const TABS: { id: Tab; label: string; icon: ComponentType<IconProps> }[] = [
-  { id: "account", label: "Account", icon: IconShield },
+  { id: "account", label: "Account", icon: IconUser },
+  { id: "protection", label: "Sign-in protection", icon: IconShield },
   { id: "tokens", label: "Operator tokens", icon: IconKeys },
   { id: "maintenance", label: "Maintenance", icon: IconSettings },
 ];
+
+/** one rail section is one sub-page: a kicker, a title and one line of scope
+ *  above its cards (the page header above already says "Settings"). Cards
+ *  under it are h3, so the document keeps one outline. */
+const SECTIONS: Record<Tab, { kicker: string; title: string; lede: string }> = {
+  account: {
+    kicker: "Account",
+    title: "Password, second factor and session",
+    lede: "How the operator signs in: the password, the authenticator app, passkeys, and where this session stands.",
+  },
+  protection: {
+    kicker: "Sign-in protection",
+    title: "What stands before a password",
+    lede: "The human-verification step at the sign-in page: whether it is on, what it covers, and how often it has turned someone away.",
+  },
+  tokens: {
+    kicker: "Operator tokens",
+    title: "Bearer tokens for scripts",
+    lede: "Long-lived bearer tokens for automation that acts as this operator — minted once, shown once, revocable.",
+  },
+  maintenance: {
+    kicker: "Maintenance",
+    title: "Keys, integrity and retention",
+    lede: "Re-seal the vault under the newest key, verify every stored value still opens, and prune expired history.",
+  },
+};
+
+function SectionHead({ kicker, title, lede }: { kicker: string; title: string; lede: string }) {
+  return (
+    <header className="section-head">
+      <span className="page-kicker">{kicker}</span>
+      <h2>{title}</h2>
+      <p>{lede}</p>
+    </header>
+  );
+}
 
 /** the passkeys line in the summary: one word, read off live status (no
  *  nested ternary — the console forbids them in JSX) */
@@ -104,7 +141,7 @@ function ProtectionCard({ sitekey }: { sitekey: string | null }) {
   return (
     <div className="card">
       <div className="card-head">
-        <h2 className="card-title">Human verification</h2>
+        <h3 className="card-title">Human verification</h3>
         <p className="card-desc">
           {on
             ? "Cloudflare Turnstile checks the browser before a password, passkey or recovery-code sign-in is read. Step-up prompts and the CLI device hand-off are exempt."
@@ -166,7 +203,7 @@ export function Settings({
       <PageHeader
         kicker="Operator"
         title="Settings"
-        lede="Account security, operator tokens, and maintenance."
+        lede="Account, sign-in protection, operator tokens, and maintenance."
       />
       {/* the sibling account-page composition (Janus): a summary card over a
           left section rail and its cards. Identity stays a role, never a
@@ -215,12 +252,16 @@ export function Settings({
           ))}
         </nav>
         <div className="settings-content">
+          <SectionHead {...SECTIONS[tab]} />
           {tab === "account" ? (
             <Account
               status={status}
               onSignOut={onSignOut}
               onStatusChanged={onStatusChanged}
             />
+          ) : null}
+          {tab === "protection" ? (
+            <ProtectionCard sitekey={status.turnstile_sitekey} />
           ) : null}
           {tab === "tokens" ? <Tokens totpRequired={status.totp_required} /> : null}
           {tab === "maintenance" ? (
@@ -334,7 +375,7 @@ function Account({
       {error ? <Notice kind="error">{error}</Notice> : null}
       {message ? <Notice kind="ok">{message}</Notice> : null}
       <div className="card stack">
-        <h2 className="card-title">Password</h2>
+        <h3 className="card-title">Password</h3>
         <div className="form-grid cols-2">
           <TextField
             label="Current password"
@@ -365,7 +406,7 @@ function Account({
       </div>
       <div className="card stack">
         <div className="card-head">
-          <h2 className="card-title">Authenticator</h2>
+          <h3 className="card-title">Authenticator</h3>
           <p className="card-desc">
             {status.totp_required
               ? "TOTP is enabled. Disabling it requires a step-up."
@@ -470,7 +511,7 @@ function Account({
       {status.passkey_configured ? (
         <div className="card stack">
           <div className="card-head">
-            <h2 className="card-title">Passkeys</h2>
+            <h3 className="card-title">Passkeys</h3>
             <p className="card-desc">
               Register a passkey to sign in without a password. The list loads with your session; removing one needs a step-up.
             </p>
@@ -596,10 +637,9 @@ function Account({
           ) : null}
         </div>
       ) : null}
-      <ProtectionCard sitekey={status.turnstile_sitekey} />
       <div className="card">
         <div className="card-head">
-          <h2 className="card-title">Session</h2>
+          <h3 className="card-title">Session</h3>
           <p className="card-desc">Signing out ends the session in this browser.</p>
           <div className="row">
             <Button label="Log out" variant="danger" onClick={onSignOut} />
@@ -711,7 +751,7 @@ function Tokens({ totpRequired }: { totpRequired: boolean }) {
           and nothing typed behind the request should be silently dropped */}
       <fieldset className="stack" disabled={minting}>
         <div className="card stack">
-          <h2 className="card-title">Mint an operator token</h2>
+          <h3 className="card-title">Mint an operator token</h3>
           <div className="form-grid cols-2">
             <TextField label="Label" name="token-label" value={label} onChange={setLabel} />
             <TextField
@@ -923,7 +963,7 @@ function Maintenance({ totpRequired }: { totpRequired: boolean }) {
       {error ? <Notice kind="error">{error}</Notice> : null}
       <div className="card stack">
         <div className="card-head">
-          <h2 className="card-title">Key versions</h2>
+          <h3 className="card-title">Key versions</h3>
           <p className="card-desc">
             Every encrypted row carries the keyring version it was sealed with. A rekey moves
             older rows to the newest version and reports the rows it could not read.
@@ -1069,7 +1109,7 @@ function Maintenance({ totpRequired }: { totpRequired: boolean }) {
       </div>
       <div className="card stack">
         <div className="card-head">
-          <h2 className="card-title">Retention</h2>
+          <h3 className="card-title">Retention</h3>
           <p className="card-desc">
             Prunes history older than the retention window, keeping the 20 most
             recent snapshots per field. Never touches live sessions or recovery codes.

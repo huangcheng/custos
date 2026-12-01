@@ -123,6 +123,16 @@ export function IconShield(props: IconProps) {
   );
 }
 
+// the operator: a head and shoulders, for the account section
+export function IconUser(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4.5 20.5c.8-4 3.9-6 7.5-6s6.7 2 7.5 6" />
+    </Icon>
+  );
+}
+
 // a fingerprint: the family's glyph for passkeys (Janus's login uses one too)
 export function IconPasskey(props: IconProps) {
   return (

@@ -536,6 +536,13 @@ button.danger { color: var(--danger); border-color: #e6c3c0; background: var(--d
   .settings-tabs button:hover:not([aria-current="page"]) { background: var(--secondary); color: var(--text); }
 }
 .settings-content { min-width: 0; display: flex; flex-direction: column; gap: var(--gap); }
+/* each rail section is its own sub-page: a kicker, a title and one line of
+   scope above its cards — smaller than the page header, same voice */
+.section-head { margin: 0 0 -2px; }
+.section-head .page-kicker { font-size: 9.5px; margin-bottom: 8px; }
+.section-head .page-kicker::before { width: 16px; }
+.section-head h2 { margin: 0; font-size: 19px; font-weight: 650; letter-spacing: -0.025em; line-height: 1.15; }
+.section-head p { margin: 6px 0 0; max-width: 70ch; font-size: 13px; line-height: 1.55; color: var(--text-dim); text-wrap: pretty; }
 
 @media (min-width: 1024px) {
   .settings-layout { grid-template-columns: 12rem minmax(0, 1fr); align-items: start; gap: 20px; }
@@ -545,7 +552,10 @@ button.danger { color: var(--danger); border-color: #e6c3c0; background: var(--d
 }
 
 @media (max-width: 680px) {
-  .settings-tabs button { padding: 6px 9px; font-size: 12px; gap: 6px; }
+  /* four sections in a 390px row: the icons go (as the sidebar nav's do) so
+     the longest label, "Sign-in protection", fits its cell */
+  .settings-tabs button { padding: 6px 7px; font-size: 12px; gap: 6px; }
+  .settings-tabs button svg { display: none; }
 }
 
 label {

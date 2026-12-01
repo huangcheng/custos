@@ -1937,33 +1937,58 @@ try {
       summary: !!document.querySelector(".account-summary img.brand-mark"),
     };
   });
-  ok(rail.labels.length === 3 && rail.vertical && rail.contentLeft > rail.railRight, `settings@1440: a vertical section rail with the cards on its right (${JSON.stringify(rail)})`);
+  ok(rail.labels.length === 4 && rail.vertical && rail.contentLeft > rail.railRight, `settings@1440: a vertical section rail with the cards on its right (${JSON.stringify(rail)})`);
+  ok(rail.labels[1] === "Sign-in protection", "the login protection is its own rail section, not a card buried in Account");
   ok(rail.current === "Account" && rail.summary, "the account summary card carries the icon and marks Account current");
   ok(JSON.stringify(rail.stats) === JSON.stringify(rail.expected), `the summary mirrors live auth/status (${JSON.stringify(rail.stats)} vs ${JSON.stringify(rail.expected)})`);
+  // one rail section is one sub-page: its own header, and only its own cards
+  const sectionState = () => page.evaluate(() => {
+    const titles = [...document.querySelectorAll(".settings-content .card-title")].map((t) => t.textContent.trim());
+    return {
+      head: document.querySelector(".settings-content .section-head h2")?.textContent.trim() ?? null,
+      kicker: document.querySelector(".settings-content .section-head .page-kicker")?.textContent.trim() ?? null,
+      lede: document.querySelector(".settings-content .section-head p")?.textContent.trim() ?? null,
+      titles,
+    };
+  });
+  const accountPage = await sectionState();
+  ok(accountPage.head === "Password, second factor and session" && !!accountPage.lede && accountPage.titles.includes("Password") && !accountPage.titles.includes("Human verification"), `the Account sub-page has its own header and no protection card (${JSON.stringify(accountPage.titles)})`);
   // the human-verification card answers "why can't we see it from the
-  // dashboard?": on/off mirrors auth/status, and it links to the widget's home
+  // dashboard?": on its own sub-page, on/off mirrors auth/status, and it
+  // links to the widget's home
+  await clickWhenReady("Sign-in protection", ".settings-tabs", "the sign-in protection section");
+  // the Account page already has a section head: wait for THIS section's title
+  await until(() => page.evaluate(() => document.querySelector(".settings-content .section-head h2")?.textContent.trim() === "What stands before a password"), "the protection sub-page header");
   const protection = await page.evaluate(async () => {
     const st = await (await fetch("/api/auth/status")).json();
-    const card = [...document.querySelectorAll(".card")]
+    const card = [...document.querySelectorAll(".settings-content .card")]
       .find((c) => c.querySelector(".card-title")?.textContent.trim() === "Human verification");
     return {
+      head: document.querySelector(".settings-content .section-head h2")?.textContent.trim() ?? null,
+      kicker: document.querySelector(".settings-content .section-head .page-kicker")?.textContent.trim() ?? null,
+      cardTitleTag: card?.querySelector(".card-title")?.tagName ?? null,
+      titles: [...document.querySelectorAll(".settings-content .card-title")].map((t) => t.textContent.trim()),
       present: !!card,
       badge: card?.querySelector(".status")?.textContent.trim() ?? null,
       expected: st.turnstile_sitekey ? "On" : "Off",
       link: card?.querySelector(".card-foot a")?.getAttribute("href") ?? null,
+      current: document.querySelector('.settings-tabs button[aria-current="page"]')?.textContent.trim() ?? null,
     };
   });
+  ok(protection.head === "What stands before a password" && protection.kicker === "Sign-in protection" && protection.titles.length === 1 && protection.titles[0] === "Human verification" && protection.current === "Sign-in protection", `the protection sub-page shows its header and only the human-verification card (${JSON.stringify(protection.titles)})`);
+  ok(protection.cardTitleTag === "H3", "a card title sits one level under its section head");
   ok(protection.present && protection.badge === protection.expected, `the human-verification card mirrors live auth/status (${protection.badge} vs ${protection.expected})`);
   ok(protection.link === "https://dash.cloudflare.com/?to=/:account/turnstile", "the card links to the widget's home in Cloudflare");
   await clickWhenReady("Operator tokens", ".settings-tabs", "the tokens section");
   await until(() => page.evaluate(() => /Mint an operator token/.test(document.body.textContent || "")), "the tokens card");
   ok(await page.evaluate(() => document.querySelector('.settings-tabs button[aria-current="page"]')?.textContent.trim() === "Operator tokens"), "the rail marks the tokens section current");
+  ok((await sectionState()).head === "Bearer tokens for scripts", "the tokens sub-page has its own header");
   await clickWhenReady("Maintenance", ".settings-tabs", "the maintenance section");
   await until(() => page.evaluate(() => /Key versions/.test(document.body.textContent || "")), "the maintenance card");
-  ok(true, "the maintenance section renders");
+  ok((await sectionState()).head === "Keys, integrity and retention", "the maintenance sub-page has its own header");
   await clickWhenReady("^Account$", ".settings-tabs", "back to the account section");
   await until(() => page.evaluate(() => [...document.querySelectorAll("button")].some((b) => /Enable TOTP/.test(b.textContent))), "the account cards again");
-  ok(true, "the account section comes back");
+  ok((await sectionState()).head === "Password, second factor and session", "the account section comes back with its header");
 } finally {
   await page.cdp("Emulation.clearDeviceMetricsOverride", {});
 }
