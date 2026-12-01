@@ -32,7 +32,10 @@ type TurnstileWindow = Window & {
         theme?: "light" | "dark" | "auto";
         language?: string;
       },
-    ) => void;
+    ) => string;
+    /** Tears a rendered widget down through the API (its iframe state is
+     *  otherwise only dropped with its container). */
+    remove?: (widgetId?: string) => void;
   };
 };
 
@@ -59,29 +62,51 @@ function turnstileFailureText(failure: TurnstileFailure, errorCode: string): str
   }
 }
 
-// The api.js script is appended at most once per page: a retry must not stack
-// scripts whose late onload would render into detached nodes.
+// The api.js script: at most one request in flight at a time (a retry must not
+// stack scripts whose late onload would render into detached nodes). A request
+// that neither loads nor errors is released after its own window so Retry
+// asks again instead of waiting on a promise that never settles — and only
+// that request may release itself (a stale timer from an abandoned attempt
+// must not release a newer one).
 let turnstileLoader: Promise<void> | null = null;
+let turnstileLoaderSeq = 0;
+// the script load gets its own budget: it is not the challenge-verification
+// stall, even though both happen to be twenty seconds
+const LOAD_TIMEOUT_MS = 20_000;
 function loadTurnstile(): Promise<void> {
   if ((window as TurnstileWindow).turnstile) return Promise.resolve();
   if (!turnstileLoader) {
+    const seq = ++turnstileLoaderSeq;
     turnstileLoader = new Promise((resolve, reject) => {
       const script = document.createElement("script");
       script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js";
       script.async = true;
+      let timer: number | null = null;
+      const release = () => {
+        if (timer !== null) window.clearTimeout(timer);
+        if (turnstileLoaderSeq === seq) turnstileLoader = null;
+      };
       script.onerror = () => {
-        turnstileLoader = null;
+        release();
         reject(new Error("turnstile script failed to load"));
       };
       script.onload = () => {
-        if ((window as TurnstileWindow).turnstile) resolve();
-        else {
+        if ((window as TurnstileWindow).turnstile) {
+          release();
+          resolve();
+        } else {
           // a proxy answering 200 with HTML, a captive portal, an extension
           // that strips the script: loaded, but no API
-          turnstileLoader = null;
+          release();
           reject(new Error("turnstile script loaded without the API"));
         }
       };
+      timer = window.setTimeout(() => {
+        if (!(window as TurnstileWindow).turnstile) {
+          release();
+          reject(new Error("turnstile script did not load in time"));
+        }
+      }, LOAD_TIMEOUT_MS);
       document.head.append(script);
     });
   }
@@ -108,12 +133,24 @@ function useTurnstile(sitekey: string | null) {
       stallTimer.current = null;
     }
   }, []);
+  const widgetId = useRef<string | null>(null);
+  // a rendered widget is torn down through the API: React detaches the ref
+  // on unmount and on every epoch remount, and the old iframe's state would
+  // otherwise only be dropped with its container
+  const teardownWidget = useCallback(() => {
+    if (widgetId.current !== null) {
+      (window as TurnstileWindow).turnstile?.remove?.(widgetId.current);
+      widgetId.current = null;
+    }
+  }, []);
   useEffect(() => {
     mounted.current = true;
     return () => {
       // the script's onload / the widget's callbacks can still fire after the
       // screen unmounts (login succeeded mid-challenge): nothing may arm a
-      // timer or set state afterwards
+      // timer afterwards. The widget itself is torn down by the ref detach
+      // (attach(null)) on a real unmount — not here, where StrictMode replays
+      // the effect without re-attaching the ref.
       mounted.current = false;
       clearStall();
       observers.current?.disconnect();
@@ -130,12 +167,20 @@ function useTurnstile(sitekey: string | null) {
   }, [clearStall]);
   const attach = useCallback(
     (node: HTMLDivElement | null) => {
-      if (!node || !sitekey) return;
+      if (!node) {
+        clearStall();
+        teardownWidget();
+        observers.current?.disconnect();
+        observers.current = null;
+        return;
+      }
+      if (!sitekey) return;
       const w = window as TurnstileWindow;
       const render = () => {
         // a late script load after the container was remounted: nothing to do
         if (!mounted.current || !node.isConnected || !w.turnstile) return;
         try {
+          teardownWidget();
           node.replaceChildren();
           // The stock widget is a 300×65 box in the browser's locale. The
           // console is English and its form is always light, so the widget
@@ -144,7 +189,7 @@ function useTurnstile(sitekey: string | null) {
           // see the human-verification step, and a silent widget reads as "off".
           setFailure(null);
           setErrorCode("");
-          w.turnstile.render(node, {
+          widgetId.current = w.turnstile.render(node, {
             sitekey,
             callback: (t) => {
               clearStall();
@@ -216,7 +261,7 @@ function useTurnstile(sitekey: string | null) {
           setFailure("load");
         });
     },
-    [sitekey, armStall, clearStall],
+    [sitekey, armStall, clearStall, teardownWidget],
   );
   // A widget response is single-use. Bumping `epoch` remounts the container,
   // which re-invokes the ref callback and renders a fresh widget — clearing
