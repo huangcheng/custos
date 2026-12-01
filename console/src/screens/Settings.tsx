@@ -8,7 +8,7 @@ import { usePagination } from "../usePagination";
 import { PageHeader } from "../components/PageHeader";
 import { Pagination } from "../components/Pagination";
 import { IconKeys, IconSettings, IconShield, type IconProps } from "../components/icons";
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 import {
   KeyFormError,
   credentialAbout,
@@ -18,10 +18,13 @@ import {
 } from "../keys";
 import { decodeCreateOptions, encodeAttestation, type PublicKeyCredentialCreationOptionsJSON } from "../webauthn";
 import { truncate } from "../plain";
+import { EventTime } from "../components/EventTime";
 import { QrCode } from "../components/QrCode";
 import type {
+  AuditRow,
   AuthStatus,
   MintedToken,
+  Page,
   PasskeyRow,
   RekeyResult,
   RetentionCounts,
@@ -43,6 +46,107 @@ function passkeySummary(status: AuthStatus): string {
   if (status.passkey_available) return "Registered";
   if (status.passkey_configured) return "None";
   return "Off";
+}
+
+/** Login protection: what stands between the sign-in page and a password.
+ *  Read-only — the widget is configured on the server, never in the console
+ *  (the sitekey is public; the secret never leaves the host). The rejection
+ *  count comes from the audit: turnstile verdicts are audited as auth.failure
+ *  rows with detail.reason "turnstile" and never count toward lockout. */
+function ProtectionCard({ sitekey }: { sitekey: string | null }) {
+  const [state, setState] = useState<"idle" | "loading" | "ready" | "failed">("idle");
+  const [rows, setRows] = useState<AuditRow[]>([]);
+  // the audit page is capped at 100: a full page means "at least this many"
+  const [capped, setCapped] = useState(false);
+  const [failure, setFailure] = useState("");
+  const load = useCallback(async () => {
+    setState("loading");
+    try {
+      const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+      const page = await api<Page<AuditRow>>(
+        "GET",
+        // newest first: the first row is the latest rejection, and a full page
+        // is the oldest-aware cap, not the oldest 100 of a busy day
+        `/api/admin/audit?${new URLSearchParams({ action: "auth.failure", order: "desc", from: since, limit: "100" })}`,
+      );
+      setRows(page.items.filter((r) => r.detail?.reason === "turnstile"));
+      setCapped(page.items.length >= 100);
+      setState("ready");
+    } catch (err) {
+      setFailure(err instanceof ApiError ? err.message : "cannot read the audit");
+      setState("failed");
+    }
+  }, []);
+  useEffect(() => {
+    if (sitekey) void load();
+  }, [sitekey, load]);
+  const on = Boolean(sitekey);
+  // one status word drives the rejection cell (no nested ternary)
+  let rejected: ReactNode;
+  if (state === "ready") {
+    rejected = (
+      <>
+        {rows.length}
+        {capped ? "+" : ""}
+        {rows[0] ? (
+          <span className="muted" title={rows[0].ts}>
+            {" "}
+            · last <EventTime iso={rows[0].ts} />
+          </span>
+        ) : null}
+      </>
+    );
+  } else if (state === "failed") {
+    rejected = <span title={failure}>unavailable</span>;
+  } else {
+    rejected = "…";
+  }
+  return (
+    <div className="card">
+      <div className="card-head">
+        <h2 className="card-title">Human verification</h2>
+        <p className="card-desc">
+          {on
+            ? "Cloudflare Turnstile checks the browser before a password, passkey or recovery-code sign-in is read. Step-up prompts and the CLI device hand-off are exempt."
+            : "Off — sign-in relies on the password and the second factor alone. It is enabled on the server (CUSTOS_TURNSTILE_SITEKEY, CUSTOS_TURNSTILE_SECRET and CUSTOS_TURNSTILE_HOSTNAMES), never in the console."}
+        </p>
+      </div>
+      <dl className="stats">
+        <div className="stat">
+          <dt>Status</dt>
+          <dd>
+            <span className={on ? "status ok" : "status"}>{on ? "On" : "Off"}</span>
+          </dd>
+        </div>
+        {on ? (
+          <>
+            <div className="stat">
+              <dt>Rejected (24h)</dt>
+              <dd>{rejected}</dd>
+            </div>
+            <div className="stat">
+              <dt>Widget</dt>
+              <dd>
+                <span className="mono" title={sitekey ?? undefined}>
+                  {truncate(sitekey ?? "", 20)}
+                </span>
+              </dd>
+            </div>
+          </>
+        ) : null}
+      </dl>
+      {state === "failed" ? (
+        <div className="row">
+          <Button label="Retry" variant="ghost" onClick={() => void load()} />
+        </div>
+      ) : null}
+      <p className="card-foot">
+        <a href="https://dash.cloudflare.com/?to=/:account/turnstile" target="_blank" rel="noreferrer">
+          Manage the widget in Cloudflare ↗
+        </a>
+      </p>
+    </div>
+  );
 }
 
 export function Settings({
@@ -492,6 +596,7 @@ function Account({
           ) : null}
         </div>
       ) : null}
+      <ProtectionCard sitekey={status.turnstile_sitekey} />
       <div className="card">
         <div className="card-head">
           <h2 className="card-title">Session</h2>

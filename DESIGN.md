@@ -117,6 +117,12 @@ tile with a mono letter is retired.
   the sign-in methods), then a section rail with icons left of its cards from
   1024px; the current section carries a tinted accent fill rather than a
   second primary button. Below 1024px the rail is one row of equal cells.
+- **Human verification card** (Settings › Account) is read-only: On/Off
+  mirrors `/api/auth/status`'s sitekey, "Rejected (24h)" counts the audit's
+  `auth.failure` rows with `detail.reason === "turnstile"` (newest time in the
+  cell), the widget's public sitekey is shown truncated, and a quiet
+  `.card-foot` link goes to the widget's home. The secret is never in the
+  console; Off-state copy names the three server env vars.
 - **Audit detail** expands behind a keyboard-reachable row toggle into
   `key=value` rows.
 - **Item history** (drawer) is a timeline, not a bare snapshot list: the item's

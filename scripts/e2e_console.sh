@@ -1940,6 +1940,21 @@ try {
   ok(rail.labels.length === 3 && rail.vertical && rail.contentLeft > rail.railRight, `settings@1440: a vertical section rail with the cards on its right (${JSON.stringify(rail)})`);
   ok(rail.current === "Account" && rail.summary, "the account summary card carries the icon and marks Account current");
   ok(JSON.stringify(rail.stats) === JSON.stringify(rail.expected), `the summary mirrors live auth/status (${JSON.stringify(rail.stats)} vs ${JSON.stringify(rail.expected)})`);
+  // the human-verification card answers "why can't we see it from the
+  // dashboard?": on/off mirrors auth/status, and it links to the widget's home
+  const protection = await page.evaluate(async () => {
+    const st = await (await fetch("/api/auth/status")).json();
+    const card = [...document.querySelectorAll(".card")]
+      .find((c) => c.querySelector(".card-title")?.textContent.trim() === "Human verification");
+    return {
+      present: !!card,
+      badge: card?.querySelector(".status")?.textContent.trim() ?? null,
+      expected: st.turnstile_sitekey ? "On" : "Off",
+      link: card?.querySelector(".card-foot a")?.getAttribute("href") ?? null,
+    };
+  });
+  ok(protection.present && protection.badge === protection.expected, `the human-verification card mirrors live auth/status (${protection.badge} vs ${protection.expected})`);
+  ok(protection.link === "https://dash.cloudflare.com/?to=/:account/turnstile", "the card links to the widget's home in Cloudflare");
   await clickWhenReady("Operator tokens", ".settings-tabs", "the tokens section");
   await until(() => page.evaluate(() => /Mint an operator token/.test(document.body.textContent || "")), "the tokens card");
   ok(await page.evaluate(() => document.querySelector('.settings-tabs button[aria-current="page"]')?.textContent.trim() === "Operator tokens"), "the rail marks the tokens section current");
