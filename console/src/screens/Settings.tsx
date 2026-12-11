@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import Avatar from "@winkfold/avatars";
 import { ApiError, api } from "../api";
 import { revealCredential, showCredential, useOneTime } from "../onetime";
 import { Button, Notice, TextField } from "../components/Field";
@@ -211,7 +212,7 @@ export function Settings({
           hard-coded username — this vault has exactly one operator. */}
       <section className="card account-summary" aria-label="Account summary">
         <div className="account-summary-brand">
-          <img className="brand-mark" src="/icon.png" alt="" width={44} height={44} />
+          <Avatar name="Operator account" size={44} shape="squircle" interactive />
           <div>
             <h2>Operator account</h2>
             <p>The single sign-in for this vault.</p>
