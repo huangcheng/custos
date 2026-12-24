@@ -182,3 +182,7 @@ bash scripts/e2e_startup.sh         # the startup-refusal matrix
 bash scripts/e2e_console.sh         # real browser, needs CUSTOS_BROWSER_CMD
 bash scripts/e2e_cli.sh             # the shipped binary end to end
 ```
+
+## License
+
+MITNC-1.0 — see [LICENSE](LICENSE).

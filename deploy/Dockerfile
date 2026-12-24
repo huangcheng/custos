@@ -39,6 +39,7 @@ RUN pip install --no-cache-dir uv==0.11.28 \
     && { [ "$(id -u custos)" = 10001 ] || { echo "custos uid is $(id -u custos), expected 10001" >&2; exit 1; }; } \
     && install -d -m 0700 -o custos -g custos /var/lib/custos
 
+COPY LICENSE ./
 COPY custos ./custos
 COPY alembic.ini ./
 COPY alembic ./alembic

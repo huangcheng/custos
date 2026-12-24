@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.82"
 description = "Operator CLI for a Custos credential vault"
-license = "MIT"
+license-file = "LICENSE"
 publish = false
 
 [[bin]]
